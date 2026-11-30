@@ -31,37 +31,78 @@
     <LinearLayout
         android:id="@+id/folder_footer"
         android:layout_width="match_parent"
-        android:layout_height="@dimen/folder_footer_height_default"
+        android:layout_height="wrap_content"
         android:clipChildren="false"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:paddingLeft="@dimen/folder_footer_horiz_padding"
         android:paddingRight="@dimen/folder_footer_horiz_padding">
 
-        <com.android.launcher3.folder.FolderNameEditText
-            android:id="@+id/folder_name"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center_vertical"
-            style="@style/TextHeadline"
-            android:layout_weight="1"
-            android:background="@android:color/transparent"
-            android:gravity="center_horizontal"
-            android:hint="@string/folder_hint_text"
-            android:imeOptions="flagNoExtractUi"
-            android:importantForAutofill="no"
-            android:singleLine="true"
-            android:textColor="?attr/folderTextColor"
-            android:textColorHighlight="?android:attr/colorControlHighlight"
-            android:textColorHint="?attr/folderHintTextColor"/>
+        <HorizontalScrollView
+            android:id="@+id/folder_quick_jump_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:clipToPadding="false"
+            android:fillViewport="false"
+            android:overScrollMode="never"
+            android:scrollbars="none">
 
-        <com.android.launcher3.pageindicators.PageIndicatorDots
-            android:id="@+id/folder_page_indicator"
-            android:layout_gravity="center_vertical"
-            android:layout_width="wrap_content"
-            android:layout_marginEnd="4dp"
-            android:layout_height="wrap_content"
-            android:elevation="1dp"
-            />
+            <LinearLayout
+                android:id="@+id/folder_quick_jump_row"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <LinearLayout
+            android:id="@+id/folder_controls"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <com.android.launcher3.folder.FolderNameEditText
+                android:id="@+id/folder_name"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                style="@style/TextHeadline"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:gravity="center_horizontal"
+                android:hint="@string/folder_hint_text"
+                android:imeOptions="flagNoExtractUi"
+                android:importantForAutofill="no"
+                android:singleLine="true"
+                android:textColor="?attr/folderTextColor"
+                android:textColorHighlight="?android:attr/colorControlHighlight"
+                android:textColorHint="?attr/folderHintTextColor" />
+
+            <TextView
+                android:id="@+id/folder_home_button"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_gravity="center_vertical"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:minWidth="48dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:text="@string/home_screen"
+                android:textColor="?attr/folderTextColor"
+                android:textSize="12sp"
+                android:contentDescription="@string/home_screen" />
+
+            <com.android.launcher3.pageindicators.PageIndicatorDots
+                android:id="@+id/folder_page_indicator"
+                android:layout_gravity="center_vertical"
+                android:layout_width="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:layout_height="wrap_content"
+                android:elevation="1dp" />
+        </LinearLayout>
 
     </LinearLayout>
 

@@ -64,6 +64,7 @@ import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewConfiguration;
 import android.view.ViewDebug;
 import android.view.WindowInsets;
@@ -94,6 +95,7 @@ import com.android.launcher3.OnAlarmListener;
 import com.android.launcher3.R;
 import com.android.launcher3.ShortcutAndWidgetContainer;
 import com.android.launcher3.Utilities;
+import com.android.launcher3.Workspace;
 import com.android.launcher3.accessibility.AccessibleDragListenerAdapter;
 import com.android.launcher3.accessibility.FolderAccessibilityHelper;
 import com.android.launcher3.anim.KeyboardInsetAnimationCallback;
@@ -233,7 +235,11 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
     @Thunk
     FolderPagedView mContent;
     FolderNameEditText mFolderName;
+    private TextView mHomeButton;
     private PageIndicatorDots mPageIndicator;
+    private LinearLayout mFolderQuickJumpRow;
+    private View mFolderQuickJumpScroll;
+    private TextView mCurrentFolderQuickJump;
     private PaginationArrow mLeftArrow;
     private PaginationArrow mRightArrow;
 
@@ -349,8 +355,12 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
 
         mPageIndicator = findViewById(R.id.folder_page_indicator);
         mFooter = findViewById(R.id.folder_footer);
-        mFooterHeight = dp.folderFooterHeightPx;
+        mFooterHeight = Math.max(dp.folderFooterHeightPx, dpToPx(56));
         mFolderName = findViewById(R.id.folder_name);
+        mHomeButton = findViewById(R.id.folder_home_button);
+        mHomeButton.setOnClickListener(v -> close(true));
+        mFolderQuickJumpRow = findViewById(R.id.folder_quick_jump_row);
+        mFolderQuickJumpScroll = findViewById(R.id.folder_quick_jump_scroll);
         if (Flags.enableLauncherVisualRefresh()) {
             mFolderName.setTypeface(Typeface.create("google-sans-flex", Typeface.NORMAL));
         }
@@ -569,6 +579,9 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
         }
         mInfo.setTitle(newTitle, getModelWriter());
         mFolderIcon.onTitleChanged(newTitle);
+        if (mCurrentFolderQuickJump != null) {
+            mCurrentFolderQuickJump.setText(newTitle);
+        }
 
         if (TextUtils.isEmpty(mInfo.title)) {
             mFolderName.setHint(R.string.folder_hint_text);
@@ -846,6 +859,7 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
         closeOpenFolder(openFolder);
 
         mContent.bindItems(items);
+        bindFolderQuickJumps();
         mContent.setCanAnnouncePageDescriptionForFolder(true);
         centerAboutIcon();
         mItemsInvalidated = true;
@@ -958,6 +972,73 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
             mActivityContext.getDragController().forceTouchMove();
         }
         mContent.verifyVisibleHighResIcons(mContent.getNextPage());
+    }
+
+    /** Adds one-tap navigation to the other home-screen folders without changing their contents. */
+    private void bindFolderQuickJumps() {
+        mFolderQuickJumpRow.removeAllViews();
+        mCurrentFolderQuickJump = null;
+        Launcher launcher = mLauncherDelegate.getLauncher();
+        if (launcher == null || isInAppDrawer()) {
+            mFolderQuickJumpScroll.setVisibility(View.GONE);
+            mHomeButton.setVisibility(View.GONE);
+            mFooterHeight = Math.max(mActivityContext.getDeviceProfile().folderFooterHeightPx,
+                    dpToPx(56));
+            return;
+        }
+
+        mFolderQuickJumpScroll.setVisibility(View.VISIBLE);
+        mHomeButton.setVisibility(View.VISIBLE);
+        mFooterHeight = Math.max(mActivityContext.getDeviceProfile().folderFooterHeightPx,
+                dpToPx(56)) + dpToPx(40);
+        Workspace<?> workspace = launcher.getWorkspace();
+        int accentColor = Themes.getColorAccent(getContext());
+        for (int pageIndex = 0; pageIndex < workspace.getPageCount(); pageIndex++) {
+            View page = workspace.getPageAt(pageIndex);
+            if (!(page instanceof CellLayout cellLayout)) {
+                continue;
+            }
+            ShortcutAndWidgetContainer shortcuts = cellLayout.getShortcutsAndWidgets();
+            for (int childIndex = 0; childIndex < shortcuts.getChildCount(); childIndex++) {
+                View child = shortcuts.getChildAt(childIndex);
+                if (!(child instanceof FolderIcon folderIcon) || folderIcon.getFolder() == null) {
+                    continue;
+                }
+
+                Folder targetFolder = folderIcon.getFolder();
+                TextView pill = new TextView(getContext());
+                pill.setText(targetFolder.mInfo.title);
+                pill.setSingleLine(true);
+                pill.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                pill.setMaxWidth(dpToPx(160));
+                pill.setTextColor(mFolderName.getCurrentTextColor());
+                pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                pill.setGravity(Gravity.CENTER);
+                pill.setPadding(dpToPx(12), 0, dpToPx(12), 0);
+
+                GradientDrawable background = new GradientDrawable();
+                background.setColor(targetFolder == this
+                        ? ColorUtils.setAlphaComponent(accentColor, 36)
+                        : 0x00000000);
+                background.setCornerRadius(dpToPx(18));
+                background.setStroke(dpToPx(1), ColorUtils.setAlphaComponent(accentColor, 96));
+                pill.setBackground(background);
+
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dpToPx(32));
+                params.setMarginEnd(dpToPx(8));
+                mFolderQuickJumpRow.addView(pill, params);
+                if (targetFolder == this) {
+                    mCurrentFolderQuickJump = pill;
+                } else {
+                    pill.setOnClickListener(v -> targetFolder.animateOpen());
+                }
+            }
+        }
+    }
+
+    private int dpToPx(float dp) {
+        return Math.round(dp * getResources().getDisplayMetrics().density);
     }
 
     /**
@@ -1420,9 +1501,7 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
     }
 
     protected int getContentAreaHeight() {
-        int height = Math.min(getMaxContentAreaHeight(),
-                mContent.getDesiredHeight());
-        return Math.max(height, MIN_CONTENT_DIMEN);
+        return Math.max(getMaxContentAreaHeight(), MIN_CONTENT_DIMEN);
     }
 
     @VisibleForTesting
@@ -1434,7 +1513,9 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
 
     @VisibleForTesting
     int getContentAreaWidth() {
-        return Math.max(mContent.getDesiredWidth(), MIN_CONTENT_DIMEN);
+        Rect bounds = mActivityContext.getFolderBoundingBox();
+        int availableWidth = bounds.width() - getPaddingLeft() - getPaddingRight();
+        return Math.max(availableWidth, MIN_CONTENT_DIMEN);
     }
 
     @VisibleForTesting
