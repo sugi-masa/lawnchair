@@ -1109,10 +1109,13 @@
     </plurals>
     <string name="folder_home_widgets_label">WIDGETS &amp; STATUS</string>
     <string name="folder_home_hub_title">My Folder Spaces</string>
-    <string name="folder_home_space_count">%1$d spaces</string>
+    <string name="folder_home_space_count">%1$d folders</string>
     <string name="folder_home_prev_page">Previous page</string>
     <string name="folder_home_next_page">Next page</string>
     <string name="folder_home_back_to_spaces">‹ Spaces</string>
     <string name="folder_home_prev_folder">Previous folder</string>
     <string name="folder_home_next_folder">Next folder</string>
+    <string name="folder_home_dock_showing_spaces">Spaces</string>
+    <string name="folder_home_dock_to_spaces">All spaces</string>
+    <string name="folder_home_open_all_apps">Open all apps</string>
 </resources>

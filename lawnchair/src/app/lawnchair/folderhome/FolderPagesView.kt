@@ -86,6 +86,7 @@ class FolderPagesView @JvmOverloads constructor(
             val paddingV = dp(BACK_PADDING_V_DP)
             setPadding(paddingH, paddingV, paddingH, paddingV)
             isClickable = true
+            applyPressFeedback()
             setOnClickListener { onBackRequested?.invoke() }
         }
         header.addView(backButton)
@@ -179,6 +180,7 @@ class FolderPagesView @JvmOverloads constructor(
                 val paddingV = dp(TAB_PADDING_V_DP)
                 setPadding(paddingH, paddingV, paddingH, paddingV)
                 isClickable = true
+                applyPressFeedback()
                 setOnClickListener { pager.goToPage(index) }
             }
             tabsRow.addView(
@@ -256,6 +258,8 @@ class FolderPagesView @JvmOverloads constructor(
             setPadding(dp(CELL_PADDING_H_DP), paddingV, dp(CELL_PADDING_H_DP), paddingV)
             isClickable = true
             tag = item
+            contentDescription = item.title?.toString()
+            applyPressFeedback()
             setOnClickListener(ItemClickHandler.INSTANCE)
         }
         val icon = ImageView(context).apply {
@@ -296,6 +300,7 @@ class FolderPagesView @JvmOverloads constructor(
             gravity = Gravity.CENTER
             background = circleBackground()
             isClickable = true
+            applyPressFeedback()
             setOnClickListener { onClick() }
         }
     }

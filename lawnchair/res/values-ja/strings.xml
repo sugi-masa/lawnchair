@@ -25,10 +25,13 @@
     </plurals>
     <string name="folder_home_widgets_label">WIDGETS &amp; STATUS</string>
     <string name="folder_home_hub_title">マイフォルダ空間</string>
-    <string name="folder_home_space_count">%1$d 空間</string>
+    <string name="folder_home_space_count">%1$d フォルダ</string>
     <string name="folder_home_prev_page">前のページ</string>
     <string name="folder_home_next_page">次のページ</string>
     <string name="folder_home_back_to_spaces">‹ 空間一覧</string>
     <string name="folder_home_prev_folder">前のフォルダ</string>
     <string name="folder_home_next_folder">次のフォルダ</string>
+    <string name="folder_home_dock_showing_spaces">空間表示中</string>
+    <string name="folder_home_dock_to_spaces">空間一覧へ</string>
+    <string name="folder_home_open_all_apps">すべてのアプリを開く</string>
 </resources>

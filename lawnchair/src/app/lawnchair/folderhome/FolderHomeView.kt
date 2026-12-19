@@ -5,8 +5,11 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Color
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -21,15 +24,18 @@ import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import app.lawnchair.launcherNullable
 import com.android.launcher3.LauncherAppState
 import com.android.launcher3.LauncherSettings.Favorites.CONTAINER_DESKTOP
 import com.android.launcher3.LauncherSettings.Favorites.CONTAINER_HOTSEAT
+import com.android.launcher3.LauncherState
 import com.android.launcher3.R
 import com.android.launcher3.model.BgDataModel
 import com.android.launcher3.model.data.FolderInfo
 import com.android.launcher3.model.data.ItemInfo
 import com.android.launcher3.model.data.ItemInfoWithIcon
 import com.android.launcher3.model.data.WorkspaceData
+import com.android.launcher3.touch.ItemClickHandler
 import com.android.launcher3.util.Executors
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -55,7 +61,9 @@ import kotlin.math.abs
  * pages through the same folders one per page. The launcher state stays
  * FOLDER_HOME throughout; the two layers are modes of this view, switched by
  * [openFolder] and [closeFolderPage], and the system back action is routed
- * back here by a back-press handler registered by the launcher.
+ * back here by a back-press handler registered by the launcher. A glass dock
+ * stays fixed over both layers; its center button toggles between the hub and
+ * the most recently viewed folder.
  */
 class FolderHomeView @JvmOverloads constructor(
     context: Context,
@@ -74,12 +82,15 @@ class FolderHomeView @JvmOverloads constructor(
 
     private lateinit var hubRoot: LinearLayout
     private val folderPages = FolderPagesView(context)
+    private val dockRoot = LinearLayout(context)
 
     private var currentEntries: List<FolderEntry> = emptyList()
+    private var dockEntries: List<ItemInfoWithIcon> = emptyList()
     private var totalFolders = 0
     private var refreshQueued = false
 
     private var openFolderId = NO_FOLDER_ID
+    private var lastFolderId = NO_FOLDER_ID
     private var layerFraction = 0f
     private var layerAnimator: ValueAnimator? = null
 
@@ -112,7 +123,7 @@ class FolderHomeView @JvmOverloads constructor(
     init {
         isClickable = true
         isFocusable = true
-        setBackgroundColor(BACKGROUND_COLOR)
+        setBackgroundColor(SCRIM_COLOR)
         contentDescription = context.getString(R.string.folder_home_title)
 
         hubRoot = LinearLayout(context).apply {
@@ -121,7 +132,7 @@ class FolderHomeView @JvmOverloads constructor(
                 dp(HORIZONTAL_PADDING_DP),
                 dp(TOP_PADDING_DP),
                 dp(HORIZONTAL_PADDING_DP),
-                dp(BOTTOM_PADDING_DP),
+                dp(DOCK_RESERVED_BOTTOM_DP),
             )
         }
 
@@ -157,6 +168,8 @@ class FolderHomeView @JvmOverloads constructor(
 
         val widgetCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(WIDGET_CARD_MIN_HEIGHT_DP)
             background = glassBackground(WIDGET_CARD_CORNER_RADIUS_DP)
             val paddingH = dp(WIDGET_CARD_PADDING_H_DP)
             val paddingV = dp(WIDGET_CARD_PADDING_V_DP)
@@ -289,18 +302,22 @@ class FolderHomeView @JvmOverloads constructor(
             folderZone,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
+                dp(FOLDER_GRID_HEIGHT_DP),
             ).apply {
                 topMargin = dp(HEADER_MARGIN_TOP_DP)
             },
+        )
+        // Keep the folder cards in the lower thumb zone instead of stretching
+        // them over every remaining pixel below the widget card.
+        hubRoot.addView(
+            View(context),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f),
         )
         hubRoot.addView(
             folderSection,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                FOLDER_ZONE_WEIGHT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply {
                 topMargin = dp(ZONE_GAP_DP)
             },
@@ -318,8 +335,35 @@ class FolderHomeView @JvmOverloads constructor(
         folderPages.alpha = 0f
         folderPages.scaleX = FOLDER_LAYER_START_SCALE
         folderPages.scaleY = FOLDER_LAYER_START_SCALE
+        folderPages.translationY = dp(FOLDER_LAYER_START_TRANSLATION_DP).toFloat()
+        folderPages.setPadding(
+            dp(HORIZONTAL_PADDING_DP),
+            dp(TOP_PADDING_DP),
+            dp(HORIZONTAL_PADDING_DP),
+            dp(DOCK_RESERVED_BOTTOM_DP),
+        )
         folderPages.onBackRequested = { closeFolderPage() }
         addView(folderPages, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+        // The dock is common to both layers and stays fixed while they cross.
+        dockRoot.apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = dockBackground()
+            val padding = dp(DOCK_PADDING_DP)
+            setPadding(padding, padding, padding, padding)
+            elevation = dp(DOCK_ELEVATION_DP).toFloat()
+        }
+        rebuildDock()
+        addView(
+            dockRoot,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.BOTTOM
+                marginStart = dp(DOCK_MARGIN_H_DP)
+                marginEnd = dp(DOCK_MARGIN_H_DP)
+                bottomMargin = dp(DOCK_MARGIN_BOTTOM_DP)
+            },
+        )
     }
 
     override fun onAttachedToWindow() {
@@ -360,13 +404,32 @@ class FolderHomeView @JvmOverloads constructor(
      */
     fun closeFolderPage() {
         if (!isInFolderMode()) return
-        openFolderId = NO_FOLDER_ID
-        // Bring the hub back on the page holding the folder last viewed.
+        // Bring the hub back on the page holding the folder last viewed, and
+        // remember it so the dock center button can reopen the same folder.
         val lastIndex = folderPages.currentFolderIndex
         if (lastIndex >= 0) {
+            lastFolderId = currentEntries[lastIndex].info.id
             folderPager.goToPage(lastIndex / FOLDERS_PER_PAGE)
         }
+        openFolderId = NO_FOLDER_ID
+        rebuildDock()
         animateLayers(opening = false)
+    }
+
+    /** Dock center button: folder layer to hub, hub back to the last folder. */
+    private fun toggleDockHub() {
+        if (isInFolderMode()) {
+            closeFolderPage()
+            return
+        }
+        val targetId = if (currentEntries.any { it.info.id == lastFolderId }) {
+            lastFolderId
+        } else {
+            currentEntries.firstOrNull()?.info?.id ?: NO_FOLDER_ID
+        }
+        if (targetId != NO_FOLDER_ID) {
+            openFolder(targetId)
+        }
     }
 
     private fun animateLayers(opening: Boolean) {
@@ -399,13 +462,33 @@ class FolderHomeView @JvmOverloads constructor(
 
     private fun applyLayerFraction(fraction: Float) {
         layerFraction = fraction
-        hubRoot.scaleX = 1f + HUB_LAYER_ZOOM * fraction
-        hubRoot.scaleY = 1f + HUB_LAYER_ZOOM * fraction
+        val hubScale = 1f + (HUB_LAYER_END_SCALE - 1f) * fraction
+        hubRoot.scaleX = hubScale
+        hubRoot.scaleY = hubScale
+        hubRoot.translationY = dp(HUB_LAYER_END_TRANSLATION_DP) * fraction
         hubRoot.alpha = 1f - fraction
-        val folderScale = FOLDER_LAYER_START_SCALE + (1f - FOLDER_LAYER_START_SCALE) * fraction
+        applyLayerBlur(hubRoot, LAYER_BLUR_RADIUS_DP * fraction)
+
+        val folderScale = FOLDER_LAYER_START_SCALE +
+            (1f - FOLDER_LAYER_START_SCALE) * fraction
         folderPages.scaleX = folderScale
         folderPages.scaleY = folderScale
+        folderPages.translationY =
+            dp(FOLDER_LAYER_START_TRANSLATION_DP) * (1f - fraction)
         folderPages.alpha = fraction
+        applyLayerBlur(folderPages, LAYER_BLUR_RADIUS_DP * (1f - fraction))
+    }
+
+    private fun applyLayerBlur(view: View, radiusDp: Float) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        if (radiusDp <= MIN_BLUR_RADIUS_DP) {
+            view.setRenderEffect(null)
+            return
+        }
+        val radiusPx = dp(1) * radiusDp
+        view.setRenderEffect(
+            RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP),
+        )
     }
 
     private fun settleLayers(fraction: Float) {
@@ -414,6 +497,8 @@ class FolderHomeView @JvmOverloads constructor(
         } else if (fraction <= 0f) {
             folderPages.visibility = View.GONE
         }
+        applyLayerBlur(hubRoot, if (fraction >= 1f) LAYER_BLUR_RADIUS_DP else 0f)
+        applyLayerBlur(folderPages, if (fraction <= 0f) LAYER_BLUR_RADIUS_DP else 0f)
     }
 
     /** Drops back to the hub with no transition, e.g. when the open folder disappears. */
@@ -424,6 +509,7 @@ class FolderHomeView @JvmOverloads constructor(
         applyLayerFraction(0f)
         hubRoot.visibility = View.VISIBLE
         folderPages.visibility = View.GONE
+        rebuildDock()
     }
 
     private fun requestRefresh() {
@@ -435,9 +521,11 @@ class FolderHomeView @JvmOverloads constructor(
                 return@loadAsync
             }
             val entries = buildFolderEntries(dataModel)
+            val dock = buildDockEntries(dataModel)
             Executors.MAIN_EXECUTOR.execute {
                 refreshQueued = false
                 if (isAttachedToWindow) {
+                    dockEntries = dock
                     applyFolderEntries(entries)
                 }
             }
@@ -469,6 +557,37 @@ class FolderHomeView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Reads the dock apps from the model's hotseat. The Canvas dock has two
+     * slots on each side of the center button, so a five-item hotseat keeps
+     * its outer four items and gives the middle position to the hub toggle.
+     */
+    private fun buildDockEntries(dataModel: BgDataModel): List<ItemInfoWithIcon> {
+        synchronized(dataModel) {
+            val hotseatItems = ArrayList<ItemInfoWithIcon>()
+            dataModel.itemsIdMap.forEach { item ->
+                if (
+                    item.container == CONTAINER_HOTSEAT &&
+                    item is ItemInfoWithIcon &&
+                    item !is FolderInfo
+                ) {
+                    hotseatItems.add(item)
+                }
+            }
+            val ordered = hotseatItems.sortedWith(
+                compareBy({ it.screenId }, { it.cellY }, { it.cellX }, { it.id }),
+            )
+            return when {
+                ordered.size <= DOCK_SLOT_COUNT -> ordered
+
+                ordered.size == DOCK_SLOT_COUNT + 1 ->
+                    ordered.filterIndexed { index, _ -> index != DOCK_SLOT_COUNT / 2 }
+
+                else -> ordered.take(2) + ordered.takeLast(2)
+            }
+        }
+    }
+
     private fun applyFolderEntries(entries: List<FolderEntry>) {
         currentEntries = entries
         totalFolders = entries.size
@@ -488,6 +607,10 @@ class FolderHomeView @JvmOverloads constructor(
                 resetToHub()
             }
         }
+        if (entries.none { it.info.id == lastFolderId }) {
+            lastFolderId = entries.firstOrNull()?.info?.id ?: NO_FOLDER_ID
+        }
+        rebuildDock()
         updateHubHeader()
     }
 
@@ -526,6 +649,8 @@ class FolderHomeView @JvmOverloads constructor(
             val padding = dp(CARD_PADDING_DP)
             setPadding(padding, padding, padding, padding)
             isClickable = true
+            contentDescription = entry.title
+            applyPressFeedback()
             setOnClickListener { openFolder(entry.info.id) }
         }
         val content = LinearLayout(context).apply {
@@ -624,7 +749,9 @@ class FolderHomeView @JvmOverloads constructor(
         val index = currentEntries.indexOfFirst { it.info.id == folderId }
         if (index < 0) return
         openFolderId = folderId
+        lastFolderId = folderId
         folderPages.showFolder(index)
+        rebuildDock()
         animateLayers(opening = true)
     }
 
@@ -659,6 +786,7 @@ class FolderHomeView @JvmOverloads constructor(
             gravity = Gravity.CENTER
             background = circleBackground()
             isClickable = true
+            applyPressFeedback()
             setOnClickListener { onClick() }
         }
     }
@@ -682,6 +810,130 @@ class FolderHomeView @JvmOverloads constructor(
             )
         }
         return dot
+    }
+
+    /** Rebuilds the common dock: two app slots, hub toggle, two app slots. */
+    private fun rebuildDock() {
+        dockRoot.removeAllViews()
+        for (slotIndex in 0 until DOCK_SLOT_COUNT) {
+            if (slotIndex == DOCK_SLOT_COUNT / 2) {
+                dockRoot.addView(createDockCenterButton())
+            }
+            dockRoot.addView(
+                createDockSlot(dockEntries.getOrNull(slotIndex)),
+                LinearLayout.LayoutParams(0, dp(DOCK_SLOT_HEIGHT_DP), 1f),
+            )
+        }
+    }
+
+    private fun createDockSlot(item: ItemInfoWithIcon?): View {
+        val slot = FrameLayout(context).apply {
+            isClickable = true
+            applyPressFeedback(DOCK_PRESS_SCALE)
+            contentDescription = item?.title?.toString()
+                ?: context.getString(R.string.folder_home_open_all_apps)
+            if (item != null) {
+                tag = item
+                setOnClickListener(ItemClickHandler.INSTANCE)
+            } else {
+                setOnClickListener { openAllApps() }
+            }
+        }
+        if (item != null) {
+            val icon = ImageView(context).apply {
+                setImageDrawable(item.newIcon(context))
+            }
+            slot.addView(
+                icon,
+                LayoutParams(dp(DOCK_ICON_SIZE_DP), dp(DOCK_ICON_SIZE_DP)).apply {
+                    gravity = Gravity.CENTER
+                },
+            )
+        } else {
+            val plus = TextView(context).apply {
+                text = DOCK_EMPTY_GLYPH
+                setTextColor(Color.WHITE)
+                alpha = SECONDARY_TEXT_ALPHA
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, DOCK_EMPTY_TEXT_SIZE_SP)
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    setColor(withAlpha(Color.WHITE, DOCK_EMPTY_FILL_ALPHA))
+                    setStroke(dp(1), withAlpha(Color.WHITE, DOCK_EMPTY_STROKE_ALPHA))
+                    cornerRadius = dp(DOCK_EMPTY_CORNER_RADIUS_DP).toFloat()
+                }
+            }
+            slot.addView(
+                plus,
+                LayoutParams(dp(DOCK_ICON_SIZE_DP), dp(DOCK_ICON_SIZE_DP)).apply {
+                    gravity = Gravity.CENTER
+                },
+            )
+        }
+        return slot
+    }
+
+    private fun createDockCenterButton(): View {
+        val inFolderMode = isInFolderMode()
+        val enabled = inFolderMode || currentEntries.isNotEmpty()
+        val labelRes = if (inFolderMode) {
+            R.string.folder_home_dock_to_spaces
+        } else {
+            R.string.folder_home_dock_showing_spaces
+        }
+        val button = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                setStroke(dp(1), DOCK_CENTER_BORDER_COLOR)
+                cornerRadius = dp(DOCK_CENTER_CORNER_RADIUS_DP).toFloat()
+            }
+            isClickable = true
+            isEnabled = enabled
+            alpha = if (enabled) 1f else DISABLED_BUTTON_ALPHA
+            contentDescription = context.getString(labelRes)
+            applyPressFeedback(DOCK_PRESS_SCALE)
+            setOnClickListener { toggleDockHub() }
+        }
+        val glyph = TextView(context).apply {
+            text = DOCK_CENTER_GLYPH
+            setTextColor(DOCK_CENTER_TEXT_COLOR)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, DOCK_CENTER_GLYPH_SIZE_SP)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+        }
+        button.addView(glyph)
+        val label = TextView(context).apply {
+            text = context.getString(labelRes)
+            setTextColor(DOCK_CENTER_TEXT_COLOR)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, DOCK_CENTER_LABEL_SIZE_SP)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            maxLines = 1
+            includeFontPadding = false
+        }
+        button.addView(label)
+        button.layoutParams = LinearLayout.LayoutParams(
+            dp(DOCK_CENTER_WIDTH_DP),
+            dp(DOCK_SLOT_HEIGHT_DP),
+        ).apply {
+            marginStart = dp(DOCK_CENTER_MARGIN_DP)
+            marginEnd = dp(DOCK_CENTER_MARGIN_DP)
+        }
+        return button
+    }
+
+    private fun openAllApps() {
+        context.launcherNullable?.stateManager?.goToState(LauncherState.ALL_APPS)
+    }
+
+    private fun dockBackground(): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(DOCK_FILL_COLOR)
+            setStroke(dp(1), withAlpha(Color.WHITE, DOCK_STROKE_ALPHA))
+            cornerRadius = dp(DOCK_CORNER_RADIUS_DP).toFloat()
+        }
     }
 
     private fun updateClock() {
@@ -746,34 +998,38 @@ class FolderHomeView @JvmOverloads constructor(
     }
 
     companion object {
-        private const val BACKGROUND_COLOR = 0xF220202A.toInt()
+        private const val SCRIM_COLOR = 0x6620202A
 
         private const val NO_FOLDER_ID = -1
-        private const val LAYER_TRANSITION_DURATION_MS = 420L
-        private const val HUB_LAYER_ZOOM = 0.25f
-        private const val FOLDER_LAYER_START_SCALE = 0.82f
+        private const val LAYER_TRANSITION_DURATION_MS = 620L
+        private const val HUB_LAYER_END_SCALE = 0.94f
+        private const val HUB_LAYER_END_TRANSLATION_DP = -18
+        private const val FOLDER_LAYER_START_SCALE = 1.06f
+        private const val FOLDER_LAYER_START_TRANSLATION_DP = 26
+        private const val LAYER_BLUR_RADIUS_DP = 14f
+        private const val MIN_BLUR_RADIUS_DP = 0.1f
 
         // cubic-bezier(0.22, 1, 0.36, 1), the prototype's layer easing.
         private val LAYER_TRANSITION_INTERPOLATOR = PathInterpolator(0.22f, 1f, 0.36f, 1f)
 
         private const val HORIZONTAL_PADDING_DP = 20
         private const val TOP_PADDING_DP = 28
-        private const val BOTTOM_PADDING_DP = 20
+        private const val DOCK_RESERVED_BOTTOM_DP = 104
         private const val ZONE_GAP_DP = 16
-        private const val FOLDER_ZONE_WEIGHT = 1f
+        private const val FOLDER_GRID_HEIGHT_DP = 306
 
         private const val GRID_COLUMNS = 2
         private const val GRID_ROWS = 3
         private const val FOLDERS_PER_PAGE = GRID_COLUMNS * GRID_ROWS
         private const val CARD_MARGIN_DP = 6
-        private const val CARD_PADDING_DP = 14
+        private const val CARD_PADDING_DP = 12
         private const val CARD_TEXT_MARGIN_DP = 4
-        private const val CARD_CORNER_RADIUS_DP = 24
+        private const val CARD_CORNER_RADIUS_DP = 22
         private const val CARD_FILL_ALPHA = 0x40
         private const val CARD_STROKE_ALPHA = 0x33
 
         private const val PREVIEW_ITEM_COUNT = 4
-        private const val PREVIEW_ICON_SIZE_DP = 30
+        private const val PREVIEW_ICON_SIZE_DP = 28
         private const val PREVIEW_ICON_MARGIN_DP = 6
         private const val ACCENT_DOT_SIZE_DP = 10
         private const val CHEVRON_TEXT_SIZE_SP = 18f
@@ -784,10 +1040,11 @@ class FolderHomeView @JvmOverloads constructor(
         private const val LABEL_LETTER_SPACING = 0.12f
         private const val WIDGET_DOT_COUNT = 3
         private const val WIDGET_CARD_CORNER_RADIUS_DP = 26
+        private const val WIDGET_CARD_MIN_HEIGHT_DP = 160
         private const val WIDGET_CARD_PADDING_H_DP = 20
         private const val WIDGET_CARD_PADDING_V_DP = 16
-        private const val GLASS_FILL_ALPHA = 0x1F
-        private const val GLASS_STROKE_ALPHA = 0x2E
+        private const val GLASS_FILL_ALPHA = 0x2E
+        private const val GLASS_STROKE_ALPHA = 0x47
         private const val CLOCK_TEXT_SIZE_SP = 40f
         private const val CLOCK_PATTERN = "HH:mm"
         private const val DATE_TEXT_SIZE_SP = 13f
@@ -818,8 +1075,33 @@ class FolderHomeView @JvmOverloads constructor(
         private const val DOT_INACTIVE_ALPHA = 0x59
         private const val DOTS_MARGIN_H_DP = 4
 
+        private const val DOCK_SLOT_COUNT = 4
+        private const val DOCK_MARGIN_H_DP = 16
+        private const val DOCK_MARGIN_BOTTOM_DP = 12
+        private const val DOCK_PADDING_DP = 8
+        private const val DOCK_ELEVATION_DP = 10
+        private const val DOCK_CORNER_RADIUS_DP = 28
+        private const val DOCK_FILL_COLOR = 0x940F172A.toInt()
+        private const val DOCK_STROKE_ALPHA = 0x33
+        private const val DOCK_SLOT_HEIGHT_DP = 54
+        private const val DOCK_ICON_SIZE_DP = 48
+        private const val DOCK_PRESS_SCALE = 0.92f
+        private const val DOCK_EMPTY_GLYPH = "+"
+        private const val DOCK_EMPTY_TEXT_SIZE_SP = 20f
+        private const val DOCK_EMPTY_FILL_ALPHA = 0x14
+        private const val DOCK_EMPTY_STROKE_ALPHA = 0x29
+        private const val DOCK_EMPTY_CORNER_RADIUS_DP = 16
+        private const val DOCK_CENTER_WIDTH_DP = 68
+        private const val DOCK_CENTER_MARGIN_DP = 4
+        private const val DOCK_CENTER_CORNER_RADIUS_DP = 18
+        private const val DOCK_CENTER_BORDER_COLOR = 0xFF6366F1.toInt()
+        private const val DOCK_CENTER_TEXT_COLOR = 0xFF1E1B4B.toInt()
+        private const val DOCK_CENTER_GLYPH = "▦"
+        private const val DOCK_CENTER_GLYPH_SIZE_SP = 20f
+        private const val DOCK_CENTER_LABEL_SIZE_SP = 9f
+
         private const val EMPTY_TEXT_SIZE_SP = 15f
-        private const val FOLDER_NAME_TEXT_SIZE_SP = 15f
+        private const val FOLDER_NAME_TEXT_SIZE_SP = 13f
         private const val APP_COUNT_TEXT_SIZE_SP = 11f
         private const val SECONDARY_TEXT_ALPHA = 0.7f
 
