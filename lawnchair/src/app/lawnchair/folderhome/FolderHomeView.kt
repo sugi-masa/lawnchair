@@ -4,11 +4,14 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -48,8 +51,9 @@ import kotlin.math.abs
  * Full-screen layer for the Folder Home state: the space hub, and the only home
  * surface of the launcher.
  *
- * The upper zone is a glass-style status card (a live clock for now; the real
- * widget host is wired up in a later unit). The lower zone shows one card per
+ * The upper zone is a three-page glass carousel (clock and battery, space
+ * summary, dock summary) paging horizontally inside the zone only. The lower
+ * zone shows one card per
  * folder in the model under a section header, six cards (2 columns x 3 rows)
  * per page, paging horizontally inside the zone only.
  *
@@ -73,8 +77,14 @@ class FolderHomeView @JvmOverloads constructor(
 
     private val folderPager = FolderHubPager(context)
     private val emptyLabel = TextView(context)
+    private val widgetPager = FolderHubPager(context)
+    private val widgetDots = LinearLayout(context)
     private val widgetClock = TextView(context)
     private val widgetDate = TextView(context)
+    private val widgetBatteryChip = TextView(context)
+    private val widgetSpacesChip = TextView(context)
+    private val widgetSpacesSummary = TextView(context)
+    private val widgetDockSummary = TextView(context)
     private val hubCountBadge = TextView(context)
     private val hubDots = LinearLayout(context)
     private val prevPageButton = TextView(context)
@@ -136,9 +146,8 @@ class FolderHomeView @JvmOverloads constructor(
             )
         }
 
-        // Widget zone: a header row (label and decorative page dots) over a
-        // glass card. The card shows a live clock for now; real widget hosting
-        // replaces its contents in a later unit.
+        // Widget zone: a header row (label and page dots) over a three-page
+        // glass carousel. The dots track the settled carousel page.
         val widgetZone = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -156,53 +165,38 @@ class FolderHomeView @JvmOverloads constructor(
         }
         widgetHeader.addView(widgetLabel)
         widgetHeader.addView(View(context), LinearLayout.LayoutParams(0, 0, 1f))
-        val widgetDots = LinearLayout(context).apply {
+        widgetDots.apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-        }
-        repeat(WIDGET_DOT_COUNT) { index ->
-            widgetDots.addView(createPageDot(index == 0))
         }
         widgetHeader.addView(widgetDots)
         widgetZone.addView(widgetHeader)
 
-        val widgetCard = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(WIDGET_CARD_MIN_HEIGHT_DP)
-            background = glassBackground(WIDGET_CARD_CORNER_RADIUS_DP)
-            val paddingH = dp(WIDGET_CARD_PADDING_H_DP)
-            val paddingV = dp(WIDGET_CARD_PADDING_V_DP)
-            setPadding(paddingH, paddingV, paddingH, paddingV)
-        }
-        widgetClock.apply {
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, CLOCK_TEXT_SIZE_SP)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        widgetCard.addView(widgetClock)
-        widgetDate.apply {
-            setTextColor(Color.WHITE)
-            alpha = DATE_TEXT_ALPHA
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, DATE_TEXT_SIZE_SP)
-        }
-        widgetCard.addView(
-            widgetDate,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                topMargin = dp(DATE_MARGIN_TOP_DP)
-            },
+        widgetPager.onPageChangeListener = { updateWidgetDots() }
+        widgetPager.setPages(
+            listOf(
+                createClockWidgetPage(),
+                createSummaryWidgetPage(
+                    R.string.folder_home_widget_spaces_title,
+                    widgetSpacesSummary,
+                ),
+                createSummaryWidgetPage(
+                    R.string.folder_home_widget_dock_title,
+                    widgetDockSummary,
+                ),
+            ),
+            0,
         )
-        // The card sizes to its content instead of filling the zone, so the
+        updateWidgetDots()
+        updateWidgetSummaries()
+        // The carousel keeps the card height the single card had, so the
         // widget zone stays compact and the folder section gets the rest of
         // the screen.
         widgetZone.addView(
-            widgetCard,
+            widgetPager,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(WIDGET_CARD_MIN_HEIGHT_DP),
             ).apply {
                 topMargin = dp(HEADER_MARGIN_TOP_DP)
             },
@@ -612,6 +606,7 @@ class FolderHomeView @JvmOverloads constructor(
         }
         rebuildDock()
         updateHubHeader()
+        updateWidgetSummaries()
     }
 
     private fun createFolderPage(entries: List<FolderEntry>): View {
@@ -936,6 +931,145 @@ class FolderHomeView @JvmOverloads constructor(
         }
     }
 
+    /** First carousel page: live clock and date over battery/space chips. */
+    private fun createClockWidgetPage(): View {
+        val card = createWidgetCard()
+        widgetClock.apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, CLOCK_TEXT_SIZE_SP)
+            typeface = Typeface.DEFAULT_BOLD
+            includeFontPadding = false
+        }
+        card.addView(widgetClock)
+        widgetDate.apply {
+            setTextColor(Color.WHITE)
+            alpha = DATE_TEXT_ALPHA
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, DATE_TEXT_SIZE_SP)
+        }
+        card.addView(
+            widgetDate,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(DATE_MARGIN_TOP_DP)
+            },
+        )
+        val chips = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        configureWidgetChip(widgetBatteryChip)
+        chips.addView(widgetBatteryChip)
+        configureWidgetChip(widgetSpacesChip)
+        chips.addView(
+            widgetSpacesChip,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginStart = dp(WIDGET_CHIP_MARGIN_START_DP)
+            },
+        )
+        card.addView(
+            chips,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(WIDGET_CHIP_ROW_MARGIN_TOP_DP)
+            },
+        )
+        return card
+    }
+
+    /** A carousel page with a small title over a summary body text. */
+    private fun createSummaryWidgetPage(titleRes: Int, body: TextView): View {
+        val card = createWidgetCard()
+        val title = TextView(context).apply {
+            text = context.getString(titleRes)
+            setTextColor(Color.WHITE)
+            alpha = SECONDARY_TEXT_ALPHA
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, SECTION_LABEL_TEXT_SIZE_SP)
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = LABEL_LETTER_SPACING
+        }
+        card.addView(title)
+        body.apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, WIDGET_SUMMARY_TEXT_SIZE_SP)
+            setLineSpacing(0f, WIDGET_SUMMARY_LINE_SPACING)
+        }
+        card.addView(
+            body,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(WIDGET_SUMMARY_MARGIN_TOP_DP)
+            },
+        )
+        return card
+    }
+
+    private fun createWidgetCard(): LinearLayout {
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = glassBackground(WIDGET_CARD_CORNER_RADIUS_DP)
+            val paddingH = dp(WIDGET_CARD_PADDING_H_DP)
+            val paddingV = dp(WIDGET_CARD_PADDING_V_DP)
+            setPadding(paddingH, paddingV, paddingH, paddingV)
+        }
+    }
+
+    private fun configureWidgetChip(chip: TextView) {
+        chip.apply {
+            background = badgeBackground()
+            setTextColor(withAlpha(Color.WHITE, BADGE_TEXT_ALPHA))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, WIDGET_CHIP_TEXT_SIZE_SP)
+            val paddingH = dp(WIDGET_CHIP_PADDING_H_DP)
+            val paddingV = dp(WIDGET_CHIP_PADDING_V_DP)
+            setPadding(paddingH, paddingV, paddingH, paddingV)
+        }
+    }
+
+    /** Refreshes the carousel dots to match the settled widget page. */
+    private fun updateWidgetDots() {
+        widgetDots.removeAllViews()
+        for (index in 0 until widgetPager.pageCount) {
+            widgetDots.addView(createPageDot(index == widgetPager.currentPage))
+        }
+    }
+
+    /** Refreshes the space/dock summary pages and the spaces chip. */
+    private fun updateWidgetSummaries() {
+        widgetSpacesChip.text =
+            resources.getString(R.string.folder_home_space_count, totalFolders)
+        val totalApps = currentEntries.sumOf { it.appCount }
+        val largest = currentEntries.maxByOrNull { it.appCount }
+        widgetSpacesSummary.text = if (largest == null) {
+            context.getString(R.string.folder_home_widget_spaces_empty)
+        } else {
+            context.getString(
+                R.string.folder_home_widget_spaces_summary,
+                totalFolders,
+                totalApps,
+                largest.title,
+                largest.appCount,
+            )
+        }
+        val dockNames = dockEntries.mapNotNull { it.title?.toString() }
+            .filter { it.isNotEmpty() }
+        widgetDockSummary.text = if (dockNames.isEmpty()) {
+            context.getString(R.string.folder_home_widget_dock_empty)
+        } else {
+            context.getString(
+                R.string.folder_home_widget_dock_summary,
+                dockNames.joinToString(WIDGET_DOCK_NAME_SEPARATOR),
+            )
+        }
+    }
+
     private fun updateClock() {
         val now = Date()
         val locale = Locale.getDefault()
@@ -946,6 +1080,34 @@ class FolderHomeView @JvmOverloads constructor(
             DATE_PATTERN_DEFAULT
         }
         widgetDate.text = SimpleDateFormat(datePattern, locale).format(now)
+        updateBatteryChip()
+    }
+
+    /** Reads the sticky battery intent; refreshed on the minute clock tick. */
+    private fun updateBatteryChip() {
+        val battery = context.registerReceiver(
+            null,
+            IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+        )
+        val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        if (level < 0 || scale <= 0) {
+            widgetBatteryChip.visibility = View.GONE
+            return
+        }
+        widgetBatteryChip.visibility = View.VISIBLE
+        val percent = level * BATTERY_PERCENT_SCALE / scale
+        val status = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+        widgetBatteryChip.text = context.getString(
+            if (charging) {
+                R.string.folder_home_widget_battery_charging
+            } else {
+                R.string.folder_home_widget_battery
+            },
+            percent,
+        )
     }
 
     private fun delayToNextMinuteMs(): Long {
@@ -1038,11 +1200,20 @@ class FolderHomeView @JvmOverloads constructor(
         private const val HEADER_MARGIN_TOP_DP = 10
         private const val SECTION_LABEL_TEXT_SIZE_SP = 11f
         private const val LABEL_LETTER_SPACING = 0.12f
-        private const val WIDGET_DOT_COUNT = 3
         private const val WIDGET_CARD_CORNER_RADIUS_DP = 26
         private const val WIDGET_CARD_MIN_HEIGHT_DP = 160
         private const val WIDGET_CARD_PADDING_H_DP = 20
         private const val WIDGET_CARD_PADDING_V_DP = 16
+        private const val WIDGET_CHIP_TEXT_SIZE_SP = 11f
+        private const val WIDGET_CHIP_PADDING_H_DP = 10
+        private const val WIDGET_CHIP_PADDING_V_DP = 4
+        private const val WIDGET_CHIP_MARGIN_START_DP = 8
+        private const val WIDGET_CHIP_ROW_MARGIN_TOP_DP = 12
+        private const val WIDGET_SUMMARY_TEXT_SIZE_SP = 15f
+        private const val WIDGET_SUMMARY_LINE_SPACING = 1.35f
+        private const val WIDGET_SUMMARY_MARGIN_TOP_DP = 10
+        private const val WIDGET_DOCK_NAME_SEPARATOR = " · "
+        private const val BATTERY_PERCENT_SCALE = 100
         private const val GLASS_FILL_ALPHA = 0x2E
         private const val GLASS_STROKE_ALPHA = 0x47
         private const val CLOCK_TEXT_SIZE_SP = 40f

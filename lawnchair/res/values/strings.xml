@@ -1118,4 +1118,12 @@
     <string name="folder_home_dock_showing_spaces">Spaces</string>
     <string name="folder_home_dock_to_spaces">All spaces</string>
     <string name="folder_home_open_all_apps">Open all apps</string>
+    <string name="folder_home_widget_battery">Battery %1$d%%</string>
+    <string name="folder_home_widget_battery_charging">Battery %1$d%% · charging</string>
+    <string name="folder_home_widget_spaces_title">SPACES</string>
+    <string name="folder_home_widget_spaces_summary">%1$d spaces · %2$d apps in folders\nLargest: %3$s (%4$d apps)</string>
+    <string name="folder_home_widget_spaces_empty">No spaces yet.\nFolders you create will be summarized here.</string>
+    <string name="folder_home_widget_dock_title">DOCK</string>
+    <string name="folder_home_widget_dock_summary">%1$s\nSwipe up anywhere for all apps.</string>
+    <string name="folder_home_widget_dock_empty">No dock apps yet.\nSwipe up anywhere for all apps.</string>
 </resources>

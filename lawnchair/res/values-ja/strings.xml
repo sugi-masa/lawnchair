@@ -34,4 +34,12 @@
     <string name="folder_home_dock_showing_spaces">空間表示中</string>
     <string name="folder_home_dock_to_spaces">空間一覧へ</string>
     <string name="folder_home_open_all_apps">すべてのアプリを開く</string>
+    <string name="folder_home_widget_battery">電池 %1$d%%</string>
+    <string name="folder_home_widget_battery_charging">電池 %1$d%%・充電中</string>
+    <string name="folder_home_widget_spaces_title">空間サマリー</string>
+    <string name="folder_home_widget_spaces_summary">%1$d空間・フォルダ内%2$dアプリ\n最大は「%3$s」（%4$dアプリ）</string>
+    <string name="folder_home_widget_spaces_empty">空間はまだありません。\nフォルダを作るとここに要約が出ます。</string>
+    <string name="folder_home_widget_dock_title">ドック</string>
+    <string name="folder_home_widget_dock_summary">%1$s\n上スワイプで全アプリ一覧を開けます。</string>
+    <string name="folder_home_widget_dock_empty">ドックのアプリはまだありません。\n上スワイプで全アプリ一覧を開けます。</string>
 </resources>
