@@ -42,4 +42,7 @@
     <string name="folder_home_widget_dock_title">ドック</string>
     <string name="folder_home_widget_dock_summary">%1$s\n上スワイプで全アプリ一覧を開けます。</string>
     <string name="folder_home_widget_dock_empty">ドックのアプリはまだありません。\n上スワイプで全アプリ一覧を開けます。</string>
+    <string name="folder_home_summary_apps">先頭は %1$s</string>
+    <string name="folder_home_summary_empty">この空間にはまだアプリがありません。</string>
+    <string name="folder_home_page_hint">横スワイプで別の空間へ・上スワイプで全アプリ</string>
 </resources>

@@ -1126,4 +1126,7 @@
     <string name="folder_home_widget_dock_title">DOCK</string>
     <string name="folder_home_widget_dock_summary">%1$s\nSwipe up anywhere for all apps.</string>
     <string name="folder_home_widget_dock_empty">No dock apps yet.\nSwipe up anywhere for all apps.</string>
+    <string name="folder_home_summary_apps">Starts with %1$s</string>
+    <string name="folder_home_summary_empty">No apps in this folder yet.</string>
+    <string name="folder_home_page_hint">Swipe sideways for another space · Swipe up for all apps</string>
 </resources>

@@ -35,8 +35,11 @@ data class FolderEntry(
  *
  * A fixed header carries a back button to the hub, the current folder's name and
  * previous/next folder buttons. Below it, a row of pill tabs jumps straight to
- * any folder and follows the current page. Each page shows the folder's apps in
- * a four-column grid that scrolls vertically; horizontal paging and vertical
+ * any folder and follows the current page. Each page opens with a summary card
+ * in the folder's accent color, then shows the folder's apps in a four-column
+ * grid that scrolls vertically, with an operation hint at the bottom. The
+ * page's sections fade and rise in with a short stagger when it becomes the
+ * current page. Horizontal paging and vertical
  * scrolling stay apart because the pager only intercepts gestures that are
  * mostly horizontal, leaving the rest to the page's scroll view.
  */
@@ -47,6 +50,7 @@ class FolderPagesView @JvmOverloads constructor(
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
     private val folderNameLabel = TextView(context)
+    private val folderCountBadge = TextView(context)
     private val prevFolderButton = TextView(context)
     private val nextFolderButton = TextView(context)
     private val tabsScroll = HorizontalScrollView(context)
@@ -55,6 +59,8 @@ class FolderPagesView @JvmOverloads constructor(
 
     private var entries: List<FolderEntry> = emptyList()
     private var tabViews: List<TextView> = emptyList()
+    private var pageViews: List<View> = emptyList()
+    private var lastAnimatedIndex = -1
 
     /** Called when the header back button is tapped. */
     var onBackRequested: (() -> Unit)? = null
@@ -102,6 +108,21 @@ class FolderPagesView @JvmOverloads constructor(
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = dp(NAME_MARGIN_START_DP)
                 marginEnd = dp(NAME_MARGIN_END_DP)
+            },
+        )
+        folderCountBadge.apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, COUNT_BADGE_TEXT_SIZE_SP)
+            gravity = Gravity.CENTER
+            background = pillBackground(withAlpha(Color.WHITE, COUNT_BADGE_FILL_ALPHA))
+            val paddingH = dp(COUNT_BADGE_PADDING_H_DP)
+            val paddingV = dp(COUNT_BADGE_PADDING_V_DP)
+            setPadding(paddingH, paddingV, paddingH, paddingV)
+        }
+        header.addView(
+            folderCountBadge,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(COUNT_BADGE_MARGIN_END_DP)
             },
         )
         configureNavButton(prevFolderButton, PREV_GLYPH, R.string.folder_home_prev_folder) {
@@ -156,7 +177,9 @@ class FolderPagesView @JvmOverloads constructor(
         // Tabs first: the pager's page-change listener syncs against them, so
         // they must already match the new entries when the pages are swapped.
         rebuildTabs()
-        pager.setPages(entries.map { createAppPage(it) }, pager.currentPage)
+        pageViews = entries.map { createAppPage(it) }
+        lastAnimatedIndex = -1
+        pager.setPages(pageViews, pager.currentPage)
         updateHeaderAndTabs()
     }
 
@@ -164,6 +187,8 @@ class FolderPagesView @JvmOverloads constructor(
     fun showFolder(index: Int) {
         if (entries.isEmpty()) return
         pager.jumpToPage(index)
+        // Re-entering the lower layer replays the stagger even for the same folder.
+        lastAnimatedIndex = -1
         updateHeaderAndTabs()
     }
 
@@ -198,7 +223,16 @@ class FolderPagesView @JvmOverloads constructor(
     /** Syncs the folder name, nav button states and tab highlight with the current page. */
     private fun updateHeaderAndTabs() {
         val index = currentFolderIndex
-        folderNameLabel.text = entries.getOrNull(index)?.title ?: ""
+        val currentEntry = entries.getOrNull(index)
+        folderNameLabel.text = currentEntry?.title ?: ""
+        folderCountBadge.text = currentEntry?.let {
+            resources.getQuantityString(
+                R.plurals.folder_home_app_count,
+                it.appCount,
+                it.appCount,
+            )
+        } ?: ""
+        folderCountBadge.visibility = if (currentEntry == null) View.GONE else View.VISIBLE
         val hasPrev = index > 0
         prevFolderButton.isEnabled = hasPrev
         prevFolderButton.alpha = if (hasPrev) 1f else DISABLED_BUTTON_ALPHA
@@ -209,10 +243,15 @@ class FolderPagesView @JvmOverloads constructor(
             val entry = entries.getOrNull(tabIndex) ?: return@forEachIndexed
             val active = tabIndex == index
             tab.background = pillBackground(
-                if (active) entry.accentColor else withAlpha(Color.WHITE, TAB_INACTIVE_FILL_ALPHA),
+                if (active) Color.WHITE else withAlpha(Color.WHITE, TAB_INACTIVE_FILL_ALPHA),
             )
-            tab.setTextColor(Color.WHITE)
+            tab.setTextColor(if (active) ACTIVE_TAB_TEXT_COLOR else Color.WHITE)
+            tab.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             tab.alpha = if (active) 1f else INACTIVE_TAB_TEXT_ALPHA
+        }
+        if (index >= 0 && index != lastAnimatedIndex) {
+            lastAnimatedIndex = index
+            pageViews.getOrNull(index)?.let { animatePageSections(it) }
         }
         val activeTab = tabViews.getOrNull(index) ?: return
         tabsScroll.post {
@@ -226,6 +265,12 @@ class FolderPagesView @JvmOverloads constructor(
         val list = LinearLayout(context).apply {
             orientation = VERTICAL
         }
+        list.addView(
+            createSummaryCard(entry),
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(SUMMARY_MARGIN_BOTTOM_DP)
+            },
+        )
         entry.apps.chunked(APPS_PER_ROW).forEach { rowApps ->
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
@@ -243,11 +288,107 @@ class FolderPagesView @JvmOverloads constructor(
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
             )
         }
+        val hint = TextView(context).apply {
+            text = context.getString(R.string.folder_home_page_hint)
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, PAGE_HINT_TEXT_SIZE_SP)
+            gravity = Gravity.CENTER
+            alpha = PAGE_HINT_TEXT_ALPHA
+        }
+        list.addView(
+            hint,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(PAGE_HINT_MARGIN_TOP_DP)
+                bottomMargin = dp(PAGE_HINT_MARGIN_BOTTOM_DP)
+            },
+        )
         scroll.addView(
             list,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
         )
         return scroll
+    }
+
+    /**
+     * The folder's summary card: an accent-color gradient carrying the app
+     * count and the first few app names, so the page reads at a glance before
+     * the grid below it.
+     */
+    private fun createSummaryCard(entry: FolderEntry): View {
+        val card = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    withAlpha(entry.accentColor, SUMMARY_GRADIENT_START_ALPHA),
+                    withAlpha(entry.accentColor, SUMMARY_GRADIENT_END_ALPHA),
+                ),
+            ).apply {
+                cornerRadius = dp(SUMMARY_CORNER_RADIUS_DP).toFloat()
+                setStroke(dp(1), withAlpha(Color.WHITE, SUMMARY_STROKE_ALPHA))
+            }
+            val padding = dp(SUMMARY_PADDING_DP)
+            setPadding(padding, padding, padding, padding)
+        }
+        val title = TextView(context).apply {
+            text = resources.getQuantityString(
+                R.plurals.folder_home_app_count,
+                entry.appCount,
+                entry.appCount,
+            )
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, SUMMARY_TITLE_TEXT_SIZE_SP)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        card.addView(title)
+        val firstApps = entry.apps
+            .take(SUMMARY_PREVIEW_COUNT)
+            .mapNotNull { it.title?.toString()?.takeIf { name -> name.isNotEmpty() } }
+        val supplement = TextView(context).apply {
+            text = if (firstApps.isEmpty()) {
+                context.getString(R.string.folder_home_summary_empty)
+            } else {
+                context.getString(
+                    R.string.folder_home_summary_apps,
+                    firstApps.joinToString(SUMMARY_NAME_SEPARATOR),
+                )
+            }
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, SUMMARY_SUPPLEMENT_TEXT_SIZE_SP)
+            alpha = SUMMARY_SUPPLEMENT_TEXT_ALPHA
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        card.addView(
+            supplement,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(SUMMARY_SUPPLEMENT_MARGIN_TOP_DP)
+            },
+        )
+        return card
+    }
+
+    /**
+     * Fades and rises the page's sections (summary card, app rows, hint) in
+     * sequence, following the Canvas prototype's stagger. The delay is capped
+     * so long folders do not keep the last rows hidden.
+     */
+    private fun animatePageSections(page: View) {
+        val list = (page as? ScrollView)?.getChildAt(0) as? LinearLayout ?: return
+        for (i in 0 until list.childCount) {
+            val section = list.getChildAt(i)
+            section.animate().cancel()
+            section.alpha = 0f
+            section.translationY = dp(STAGGER_RISE_DP).toFloat()
+            section.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(minOf(i, STAGGER_MAX_STEPS) * STAGGER_STEP_MS)
+                .setDuration(STAGGER_DURATION_MS)
+                .start()
+        }
     }
 
     private fun createAppCell(item: ItemInfo): View {
@@ -340,10 +481,10 @@ class FolderPagesView @JvmOverloads constructor(
         private const val BACK_FILL_ALPHA = 0x26
         private const val BACK_PADDING_H_DP = 12
         private const val BACK_PADDING_V_DP = 6
-        private const val FOLDER_NAME_TEXT_SIZE_SP = 16f
+        private const val FOLDER_NAME_TEXT_SIZE_SP = 20f
         private const val NAME_MARGIN_START_DP = 12
         private const val NAME_MARGIN_END_DP = 8
-        private const val NAV_BUTTON_SIZE_DP = 28
+        private const val NAV_BUTTON_SIZE_DP = 32
         private const val NAV_BUTTON_TEXT_SIZE_SP = 20f
         private const val NAV_BUTTON_FILL_ALPHA = 0x1A
         private const val NAV_BUTTON_MARGIN_DP = 6
@@ -360,13 +501,43 @@ class FolderPagesView @JvmOverloads constructor(
         private const val TAB_INACTIVE_FILL_ALPHA = 0x1A
         private const val INACTIVE_TAB_TEXT_ALPHA = 0.7f
 
+        private const val COUNT_BADGE_TEXT_SIZE_SP = 11f
+        private const val COUNT_BADGE_FILL_ALPHA = 0x26
+        private const val COUNT_BADGE_PADDING_H_DP = 8
+        private const val COUNT_BADGE_PADDING_V_DP = 3
+        private const val COUNT_BADGE_MARGIN_END_DP = 8
+        private const val ACTIVE_TAB_TEXT_COLOR = 0xFF1A2340.toInt()
+
         private const val PAGER_MARGIN_TOP_DP = 12
         private const val APPS_PER_ROW = 4
-        private const val APP_ICON_SIZE_DP = 48
+        private const val APP_ICON_SIZE_DP = 56
         private const val APP_LABEL_TEXT_SIZE_SP = 11f
         private const val APP_LABEL_MAX_LINES = 2
         private const val CELL_PADDING_H_DP = 4
-        private const val CELL_PADDING_V_DP = 10
-        private const val LABEL_MARGIN_TOP_DP = 4
+        private const val CELL_PADDING_V_DP = 9
+        private const val LABEL_MARGIN_TOP_DP = 6
+
+        private const val SUMMARY_CORNER_RADIUS_DP = 22
+        private const val SUMMARY_PADDING_DP = 16
+        private const val SUMMARY_MARGIN_BOTTOM_DP = 14
+        private const val SUMMARY_GRADIENT_START_ALPHA = 0xCC
+        private const val SUMMARY_GRADIENT_END_ALPHA = 0x59
+        private const val SUMMARY_STROKE_ALPHA = 0x47
+        private const val SUMMARY_TITLE_TEXT_SIZE_SP = 15f
+        private const val SUMMARY_SUPPLEMENT_TEXT_SIZE_SP = 11f
+        private const val SUMMARY_SUPPLEMENT_TEXT_ALPHA = 0.85f
+        private const val SUMMARY_SUPPLEMENT_MARGIN_TOP_DP = 4
+        private const val SUMMARY_PREVIEW_COUNT = 3
+        private const val SUMMARY_NAME_SEPARATOR = " · "
+
+        private const val PAGE_HINT_TEXT_SIZE_SP = 11f
+        private const val PAGE_HINT_TEXT_ALPHA = 0.6f
+        private const val PAGE_HINT_MARGIN_TOP_DP = 16
+        private const val PAGE_HINT_MARGIN_BOTTOM_DP = 8
+
+        private const val STAGGER_RISE_DP = 14
+        private const val STAGGER_STEP_MS = 70L
+        private const val STAGGER_MAX_STEPS = 7
+        private const val STAGGER_DURATION_MS = 450L
     }
 }
