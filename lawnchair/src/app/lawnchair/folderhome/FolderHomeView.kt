@@ -950,7 +950,7 @@ class FolderHomeView @JvmOverloads constructor(
         launcher: Launcher,
     ) {
         val member = app.makeWorkspaceItem(context)
-        member.rank = folderInfo.contents.size
+        member.rank = folderInfo.getContents().size
         folderInfo.add(member)
         // Rank is the source of truth for folder contents, so the cell
         // fields are unused; -1 matches how collection members are added
