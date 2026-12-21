@@ -7,16 +7,23 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.animation.PathInterpolator
 import android.widget.OverScroller
 import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
  * Horizontal pager for the folder hub's folder zone. Each child is one full page of
  * folder cards. Only this zone pages horizontally, so it never fights with the
  * vertical gestures owned by the launcher's own touch controllers.
+ *
+ * Gesture behaviour follows the Canvas prototype: the page follows the finger, a
+ * drag past [PAGE_THRESHOLD_DP] (or a fling) turns exactly one page, anything
+ * shorter snaps back, a vertically dominant start is handed to vertical scrolling
+ * for the rest of the gesture, and dragging past either end meets resistance
+ * instead of a hard stop. [onPageChangeListener] fires only once the settle
+ * animation has finished, so dots, pills and headings never run ahead of the
+ * page actually on screen.
  */
 class FolderHubPager @JvmOverloads constructor(
     context: Context,
@@ -24,32 +31,47 @@ class FolderHubPager @JvmOverloads constructor(
     defStyleAttr: Int = 0,
 ) : ViewGroup(context, attrs, defStyleAttr) {
 
-    private val scroller = OverScroller(context)
+    private val scroller = OverScroller(context, PathInterpolator(0.22f, 1f, 0.36f, 1f))
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val minFlingVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity
     private val maxFlingVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity
+    private val pageThresholdPx = PAGE_THRESHOLD_DP * resources.displayMetrics.density
 
     private var velocityTracker: VelocityTracker? = null
     private var downX = 0f
     private var downY = 0f
-    private var lastX = 0f
     private var dragging = false
+    private var verticalAxisLocked = false
+
+    // Drag state captured when horizontal dragging starts, so the displayed
+    // scroll can be derived from the total finger travel (edge resistance
+    // included) instead of accumulating per-move deltas.
+    private var dragStartFingerX = 0f
+    private var dragStartScrollX = 0
+    private var dragStartPage = 0
+
+    // Page whose change still has to be announced once settling finishes.
+    private var pendingNotifyPage: Int? = null
 
     var currentPage = 0
         private set
+
+    /** Settle duration for a full one-page turn; shorter turns scale down. */
+    var settleDurationMs = HUB_SETTLE_DURATION_MS
 
     /** Number of pages currently held by the pager. */
     val pageCount: Int
         get() = childCount
 
-    /** Called with the new page index whenever the settled page changes. */
+    /** Called with the new page index once the settled page has changed. */
     var onPageChangeListener: ((Int) -> Unit)? = null
 
     /** Replaces all pages, keeping the visible page as close as possible to [page]. */
     fun setPages(pages: List<View>, page: Int) {
         removeAllViews()
         pages.forEach { addView(it) }
-        setCurrentPage(page.coerceIn(0, maxOf(0, pages.size - 1)))
+        pendingNotifyPage = null
+        setCurrentPage(page.coerceIn(0, maxOf(0, pages.size - 1)), notify = true)
         if (width > 0) {
             scroller.forceFinished(true)
             scrollTo(currentPage * width, 0)
@@ -61,7 +83,7 @@ class FolderHubPager @JvmOverloads constructor(
     fun goToPage(page: Int) {
         val target = page.coerceIn(0, maxOf(0, childCount - 1))
         if (width == 0) {
-            setCurrentPage(target)
+            setCurrentPage(target, notify = true)
             return
         }
         snapToPage(target)
@@ -70,7 +92,8 @@ class FolderHubPager @JvmOverloads constructor(
     /** Moves to [page] instantly, without the settle animation. */
     fun jumpToPage(page: Int) {
         val target = page.coerceIn(0, maxOf(0, childCount - 1))
-        setCurrentPage(target)
+        pendingNotifyPage = null
+        setCurrentPage(target, notify = true)
         if (width > 0) {
             scroller.forceFinished(true)
             scrollTo(target * width, 0)
@@ -104,29 +127,28 @@ class FolderHubPager @JvmOverloads constructor(
                 obtainVelocityTracker(event)
                 downX = event.x
                 downY = event.y
-                lastX = event.x
                 dragging = false
+                verticalAxisLocked = false
                 if (!scroller.isFinished) {
                     // A touch while the pager is settling grabs the gesture to stop it.
                     scroller.abortAnimation()
-                    dragging = true
+                    pendingNotifyPage = null
+                    beginDrag(event.x)
                     return true
                 }
             }
 
             MotionEvent.ACTION_MOVE -> {
                 obtainVelocityTracker(event)
-                val dx = event.x - downX
-                val dy = event.y - downY
-                if (abs(dx) > touchSlop && abs(dx) > abs(dy)) {
-                    dragging = true
-                    lastX = event.x
+                if (!verticalAxisLocked && shouldStartDragging(event)) {
+                    beginDrag(event.x)
                     return true
                 }
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 dragging = false
+                verticalAxisLocked = false
                 releaseVelocityTracker()
             }
         }
@@ -139,42 +161,39 @@ class FolderHubPager @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
                 downY = event.y
-                lastX = event.x
+                verticalAxisLocked = false
                 if (!scroller.isFinished) {
                     scroller.abortAnimation()
-                    dragging = true
+                    pendingNotifyPage = null
+                    beginDrag(event.x)
                 }
             }
 
             MotionEvent.ACTION_MOVE -> {
-                if (!dragging) {
-                    val dx = event.x - downX
-                    val dy = event.y - downY
-                    if (abs(dx) > touchSlop && abs(dx) > abs(dy)) {
-                        dragging = true
-                        lastX = event.x
-                    }
+                if (!dragging && !verticalAxisLocked && shouldStartDragging(event)) {
+                    beginDrag(event.x)
                 }
                 if (dragging) {
-                    val delta = (lastX - event.x).roundToInt()
-                    lastX = event.x
-                    scrollBy(delta, 0)
+                    val rawScrollX = dragStartScrollX + (dragStartFingerX - event.x)
+                    scrollTo(resistEdges(rawScrollX).roundToInt(), 0)
                 }
             }
 
             MotionEvent.ACTION_UP -> {
                 if (dragging) {
-                    settleOnRelease()
+                    settleOnRelease(event.x)
                 }
                 dragging = false
+                verticalAxisLocked = false
                 releaseVelocityTracker()
             }
 
             MotionEvent.ACTION_CANCEL -> {
                 if (dragging && width > 0) {
-                    snapToPage((scrollX.toFloat() / width).roundToInt())
+                    snapToPage(dragStartPage)
                 }
                 dragging = false
+                verticalAxisLocked = false
                 releaseVelocityTracker()
             }
         }
@@ -182,27 +201,75 @@ class FolderHubPager @JvmOverloads constructor(
     }
 
     override fun scrollTo(x: Int, y: Int) {
+        // Overscroll room on both ends so edge resistance has somewhere to go;
+        // settling always lands back inside the page range.
         val maxScroll = maxOf(0, (childCount - 1) * width)
-        super.scrollTo(x.coerceIn(0, maxScroll), 0)
+        val overscroll = width / 3
+        super.scrollTo(x.coerceIn(-overscroll, maxScroll + overscroll), 0)
     }
 
     override fun computeScroll() {
         if (scroller.computeScrollOffset()) {
             scrollTo(scroller.currX, scroller.currY)
             postInvalidateOnAnimation()
+        } else {
+            pendingNotifyPage?.let { page ->
+                pendingNotifyPage = null
+                onPageChangeListener?.invoke(page)
+            }
         }
     }
 
-    private fun settleOnRelease() {
-        val pageWidth = width
-        if (pageWidth == 0) return
+    /**
+     * Decides from the travel so far whether this gesture is horizontal paging.
+     * A vertically dominant start locks the axis for the rest of the gesture, so
+     * a vertical scroll is never stolen halfway through.
+     */
+    private fun shouldStartDragging(event: MotionEvent): Boolean {
+        val dx = event.x - downX
+        val dy = event.y - downY
+        if (abs(dy) > touchSlop && abs(dy) >= abs(dx)) {
+            verticalAxisLocked = true
+            return false
+        }
+        return abs(dx) > touchSlop && abs(dx) > abs(dy)
+    }
+
+    private fun beginDrag(fingerX: Float) {
+        dragging = true
+        dragStartFingerX = fingerX
+        dragStartScrollX = scrollX
+        dragStartPage = if (width > 0) {
+            (scrollX.toFloat() / width).roundToInt()
+                .coerceIn(0, maxOf(0, childCount - 1))
+        } else {
+            currentPage
+        }
+        // The launcher's own vertical controllers must not take this gesture over.
+        parent?.requestDisallowInterceptTouchEvent(true)
+    }
+
+    /** Softens travel past the first/last page instead of stopping dead. */
+    private fun resistEdges(rawScrollX: Float): Float {
+        val maxScroll = maxOf(0, (childCount - 1) * width).toFloat()
+        return when {
+            rawScrollX < 0f -> rawScrollX * EDGE_RESISTANCE
+            rawScrollX > maxScroll -> maxScroll + (rawScrollX - maxScroll) * EDGE_RESISTANCE
+            else -> rawScrollX
+        }
+    }
+
+    private fun settleOnRelease(releaseX: Float) {
+        if (width == 0) return
         velocityTracker?.computeCurrentVelocity(VELOCITY_UNITS, maxFlingVelocity.toFloat())
         val velocityX = velocityTracker?.xVelocity ?: 0f
-        val position = scrollX.toFloat() / pageWidth
+        val totalDx = releaseX - downX
         val target = when {
-            velocityX < -minFlingVelocity -> floor(position).toInt() + 1
-            velocityX > minFlingVelocity -> ceil(position).toInt() - 1
-            else -> position.roundToInt()
+            velocityX < -minFlingVelocity -> dragStartPage + 1
+            velocityX > minFlingVelocity -> dragStartPage - 1
+            totalDx < -pageThresholdPx -> dragStartPage + 1
+            totalDx > pageThresholdPx -> dragStartPage - 1
+            else -> dragStartPage
         }
         snapToPage(target)
     }
@@ -211,18 +278,30 @@ class FolderHubPager @JvmOverloads constructor(
         val pageWidth = width
         if (pageWidth == 0) return
         val target = page.coerceIn(0, maxOf(0, childCount - 1))
-        setCurrentPage(target)
+        // currentPage moves now so relative navigation (prev/next buttons,
+        // repeated taps) builds on the target, but listeners hear about it
+        // only once the page has actually settled.
+        setCurrentPage(target, notify = false)
         val targetX = target * pageWidth
         if (scrollX != targetX) {
-            scroller.startScroll(scrollX, 0, targetX - scrollX, 0, SETTLE_DURATION_MS)
+            val fraction = abs(targetX - scrollX).toFloat() / pageWidth
+            val duration = (settleDurationMs * fraction).roundToInt()
+                .coerceAtLeast(MIN_SETTLE_DURATION_MS)
+            pendingNotifyPage = target
+            scroller.startScroll(scrollX, 0, targetX - scrollX, 0, duration)
             postInvalidateOnAnimation()
+        } else {
+            pendingNotifyPage = null
+            onPageChangeListener?.invoke(target)
         }
     }
 
-    private fun setCurrentPage(page: Int) {
+    private fun setCurrentPage(page: Int, notify: Boolean) {
         if (currentPage == page) return
         currentPage = page
-        onPageChangeListener?.invoke(page)
+        if (notify) {
+            onPageChangeListener?.invoke(page)
+        }
     }
 
     private fun obtainVelocityTracker(event: MotionEvent) {
@@ -239,6 +318,16 @@ class FolderHubPager @JvmOverloads constructor(
 
     companion object {
         private const val VELOCITY_UNITS = 1000
-        private const val SETTLE_DURATION_MS = 350
+
+        /** Drag distance that turns one page, from the Canvas prototype. */
+        private const val PAGE_THRESHOLD_DP = 45f
+
+        /** Fraction of finger travel shown when dragging past either end. */
+        private const val EDGE_RESISTANCE = 0.35f
+
+        /** Full-page settle durations from the Canvas prototype. */
+        const val HUB_SETTLE_DURATION_MS = 550
+        const val FOLDER_SETTLE_DURATION_MS = 600
+        private const val MIN_SETTLE_DURATION_MS = 180
     }
 }

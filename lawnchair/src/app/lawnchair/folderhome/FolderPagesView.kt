@@ -162,6 +162,8 @@ class FolderPagesView @JvmOverloads constructor(
             },
         )
 
+        // Folder-to-folder turns settle a touch slower than hub paging (Canvas).
+        pager.settleDurationMs = FolderHubPager.FOLDER_SETTLE_DURATION_MS
         pager.onPageChangeListener = { updateHeaderAndTabs() }
         addView(
             pager,
