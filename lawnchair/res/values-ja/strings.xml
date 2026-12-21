@@ -45,4 +45,7 @@
     <string name="folder_home_summary_apps">先頭は %1$s</string>
     <string name="folder_home_summary_empty">この空間にはまだアプリがありません。</string>
     <string name="folder_home_page_hint">横スワイプで別の空間へ・上スワイプで全アプリ</string>
+    <string name="folder_home_rename_folder">フォルダ名を変更</string>
+    <string name="folder_home_delete_folder">フォルダを削除</string>
+    <string name="folder_home_delete_folder_confirm">「%1$s」を削除しますか？中のアプリは消えず、全アプリ一覧に残ります。</string>
 </resources>

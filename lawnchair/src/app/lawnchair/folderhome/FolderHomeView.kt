@@ -3,6 +3,7 @@ package app.lawnchair.folderhome
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -22,6 +23,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.PathInterpolator
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.ImageView
@@ -644,9 +646,14 @@ class FolderHomeView @JvmOverloads constructor(
             val padding = dp(CARD_PADDING_DP)
             setPadding(padding, padding, padding, padding)
             isClickable = true
+            isLongClickable = true
             contentDescription = entry.title
             applyPressFeedback()
             setOnClickListener { openFolder(entry.info.id) }
+            setOnLongClickListener {
+                showFolderEditMenu(entry)
+                true
+            }
         }
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -733,6 +740,66 @@ class FolderHomeView @JvmOverloads constructor(
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
         )
         return card
+    }
+
+    /**
+     * Folder editing (unit 8, minimal): long-pressing a hub card offers rename
+     * and delete. Both go through the launcher's model writer, so the change
+     * persists in the same database the standard folder UI uses and the model
+     * callbacks refresh this view. Creating folders and moving apps in or out
+     * are later units.
+     */
+    private fun showFolderEditMenu(entry: FolderEntry) {
+        val actions = arrayOf(
+            context.getString(R.string.folder_home_rename_folder),
+            context.getString(R.string.folder_home_delete_folder),
+        )
+        AlertDialog.Builder(context)
+            .setTitle(entry.title)
+            .setItems(actions) { _, which ->
+                when (which) {
+                    0 -> showRenameFolderDialog(entry)
+                    1 -> showDeleteFolderDialog(entry)
+                }
+            }
+            .show()
+    }
+
+    private fun showRenameFolderDialog(entry: FolderEntry) {
+        val input = EditText(context).apply {
+            setText(entry.info.title?.toString().orEmpty())
+            setSelection(text.length)
+            setSingleLine(true)
+            hint = context.getString(R.string.folder_home_unnamed_folder)
+        }
+        AlertDialog.Builder(context)
+            .setTitle(R.string.folder_home_rename_folder)
+            .setView(input)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val launcher = context.launcherNullable ?: return@setPositiveButton
+                entry.info.setTitle(input.text.toString().trim(), launcher.modelWriter)
+                requestRefresh()
+            }
+            .show()
+    }
+
+    private fun showDeleteFolderDialog(entry: FolderEntry) {
+        AlertDialog.Builder(context)
+            .setTitle(R.string.folder_home_delete_folder)
+            .setMessage(
+                context.getString(R.string.folder_home_delete_folder_confirm, entry.title),
+            )
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.folder_home_delete_folder) { _, _ ->
+                val launcher = context.launcherNullable ?: return@setPositiveButton
+                // Same path as removing a folder from the workspace: the folder
+                // and its shortcut rows go away, the apps stay installed and
+                // remain reachable from All Apps.
+                launcher.modelWriter.deleteCollectionAndContentsFromDatabase(entry.info)
+                requestRefresh()
+            }
+            .show()
     }
 
     /**
