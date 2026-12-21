@@ -1132,4 +1132,10 @@
     <string name="folder_home_rename_folder">Rename folder</string>
     <string name="folder_home_delete_folder">Delete folder</string>
     <string name="folder_home_delete_folder_confirm">Delete “%1$s”? The apps inside stay installed and remain in All Apps.</string>
+    <string name="folder_home_create_folder">Create folder</string>
+    <string name="folder_home_pick_apps">Choose apps</string>
+    <string name="folder_home_add_apps">Add apps</string>
+    <string name="folder_home_pick_apps_required">Pick at least one app.</string>
+    <string name="folder_home_no_apps_to_add">No more apps to add.</string>
+    <string name="folder_home_no_space">Could not find space for a new folder.</string>
 </resources>

@@ -48,4 +48,10 @@
     <string name="folder_home_rename_folder">フォルダ名を変更</string>
     <string name="folder_home_delete_folder">フォルダを削除</string>
     <string name="folder_home_delete_folder_confirm">「%1$s」を削除しますか？中のアプリは消えず、全アプリ一覧に残ります。</string>
+    <string name="folder_home_create_folder">フォルダを作成</string>
+    <string name="folder_home_pick_apps">アプリを選ぶ</string>
+    <string name="folder_home_add_apps">アプリを追加</string>
+    <string name="folder_home_pick_apps_required">アプリを1つ以上選んでね。</string>
+    <string name="folder_home_no_apps_to_add">追加できるアプリがもうありません。</string>
+    <string name="folder_home_no_space">新しいフォルダの置き場所が見つかりませんでした。</string>
 </resources>

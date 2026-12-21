@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.AlertDialog
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -16,6 +17,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.UserHandle
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.TypedValue
@@ -29,13 +31,17 @@ import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import app.lawnchair.launcherNullable
+import com.android.launcher3.CellLayout
+import com.android.launcher3.Launcher
 import com.android.launcher3.LauncherAppState
 import com.android.launcher3.LauncherSettings.Favorites.CONTAINER_DESKTOP
 import com.android.launcher3.LauncherSettings.Favorites.CONTAINER_HOTSEAT
 import com.android.launcher3.LauncherState
 import com.android.launcher3.R
 import com.android.launcher3.model.BgDataModel
+import com.android.launcher3.model.data.AppInfo
 import com.android.launcher3.model.data.FolderInfo
 import com.android.launcher3.model.data.ItemInfo
 import com.android.launcher3.model.data.ItemInfoWithIcon
@@ -89,6 +95,7 @@ class FolderHomeView @JvmOverloads constructor(
     private val widgetDockSummary = TextView(context)
     private val hubCountBadge = TextView(context)
     private val hubDots = LinearLayout(context)
+    private val newFolderButton = TextView(context)
     private val prevPageButton = TextView(context)
     private val nextPageButton = TextView(context)
 
@@ -245,6 +252,19 @@ class FolderHomeView @JvmOverloads constructor(
             },
         )
         folderHeader.addView(View(context), LinearLayout.LayoutParams(0, 0, 1f))
+        configurePageButton(
+            newFolderButton,
+            NEW_FOLDER_GLYPH,
+            R.string.folder_home_create_folder,
+        ) {
+            showCreateFolderDialog()
+        }
+        folderHeader.addView(
+            newFolderButton,
+            LinearLayout.LayoutParams(dp(PAGE_BUTTON_SIZE_DP), dp(PAGE_BUTTON_SIZE_DP)).apply {
+                marginEnd = dp(DOTS_MARGIN_H_DP)
+            },
+        )
         configurePageButton(prevPageButton, PREV_PAGE_GLYPH, R.string.folder_home_prev_page) {
             folderPager.goToPage(folderPager.currentPage - 1)
         }
@@ -743,15 +763,17 @@ class FolderHomeView @JvmOverloads constructor(
     }
 
     /**
-     * Folder editing (unit 8, minimal): long-pressing a hub card offers rename
-     * and delete. Both go through the launcher's model writer, so the change
+     * Folder editing (units 8-9, minimal): long-pressing a hub card offers
+     * rename, adding apps and delete, and the hub header's "+" button creates
+     * a folder. All go through the launcher's model writer, so the change
      * persists in the same database the standard folder UI uses and the model
-     * callbacks refresh this view. Creating folders and moving apps in or out
-     * are later units.
+     * callbacks refresh this view. Removing apps from a folder is a later
+     * unit.
      */
     private fun showFolderEditMenu(entry: FolderEntry) {
         val actions = arrayOf(
             context.getString(R.string.folder_home_rename_folder),
+            context.getString(R.string.folder_home_add_apps),
             context.getString(R.string.folder_home_delete_folder),
         )
         AlertDialog.Builder(context)
@@ -759,7 +781,8 @@ class FolderHomeView @JvmOverloads constructor(
             .setItems(actions) { _, which ->
                 when (which) {
                     0 -> showRenameFolderDialog(entry)
-                    1 -> showDeleteFolderDialog(entry)
+                    1 -> showAddAppsDialog(entry)
+                    2 -> showDeleteFolderDialog(entry)
                 }
             }
             .show()
@@ -800,6 +823,168 @@ class FolderHomeView @JvmOverloads constructor(
                 requestRefresh()
             }
             .show()
+    }
+
+    /**
+     * Creates a folder (unit 9): name first, then a multi-choice app picker.
+     * At least one app is required, because the model loader deletes empty
+     * folders when it next sanitizes the database.
+     */
+    private fun showCreateFolderDialog() {
+        val input = EditText(context).apply {
+            setSingleLine(true)
+            hint = context.getString(R.string.folder_home_unnamed_folder)
+        }
+        AlertDialog.Builder(context)
+            .setTitle(R.string.folder_home_create_folder)
+            .setView(input)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.folder_home_pick_apps) { _, _ ->
+                val name = input.text.toString().trim()
+                showPickAppsDialog(
+                    titleRes = R.string.folder_home_pick_apps,
+                    excluded = emptySet(),
+                ) { picked -> createFolder(name, picked) }
+            }
+            .show()
+    }
+
+    /** Adds apps to an existing folder (unit 9), skipping ones already in it. */
+    private fun showAddAppsDialog(entry: FolderEntry) {
+        val excluded = entry.apps.mapNotNullTo(HashSet()) { item ->
+            item.intent?.component?.let { component -> component to item.user }
+        }
+        showPickAppsDialog(
+            titleRes = R.string.folder_home_add_apps,
+            excluded = excluded,
+        ) { picked ->
+            val launcher = context.launcherNullable ?: return@showPickAppsDialog
+            picked.forEach { app -> addAppToFolder(entry.info, app, launcher) }
+            requestRefresh()
+        }
+    }
+
+    /**
+     * Multi-choice list of every app in All Apps, sorted by title. Confirming
+     * with nothing checked keeps the dialog open with a hint instead of
+     * silently doing nothing.
+     */
+    private fun showPickAppsDialog(
+        titleRes: Int,
+        excluded: Set<Pair<ComponentName, UserHandle>>,
+        onPicked: (List<AppInfo>) -> Unit,
+    ) {
+        val launcher = context.launcherNullable ?: return
+        val apps = launcher.appsView.appsStore.apps
+            .filter { app -> (app.componentName to app.user) !in excluded }
+            .sortedBy { app -> app.title?.toString()?.lowercase() ?: "" }
+        if (apps.isEmpty()) {
+            Toast.makeText(
+                context,
+                R.string.folder_home_no_apps_to_add,
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        val checked = BooleanArray(apps.size)
+        val dialog = AlertDialog.Builder(context)
+            .setTitle(titleRes)
+            .setMultiChoiceItems(
+                apps.map { app -> app.title?.toString().orEmpty() }.toTypedArray(),
+                checked,
+            ) { _, which, isChecked -> checked[which] = isChecked }
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val picked = apps.filterIndexed { index, _ -> checked[index] }
+                if (picked.isEmpty()) {
+                    Toast.makeText(
+                        context,
+                        R.string.folder_home_pick_apps_required,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    dialog.dismiss()
+                    onPicked(picked)
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun createFolder(name: String, picked: List<AppInfo>) {
+        val launcher = context.launcherNullable ?: return
+        val folderInfo = FolderInfo()
+        // The folder still lives on the (hidden) workspace in the model, so
+        // it needs a genuinely free cell: binding an item onto an occupied
+        // cell removes the colliding item.
+        val cell = IntArray(2)
+        val screenId = findFreeWorkspaceCell(folderInfo, cell)
+        if (screenId < 0) {
+            Toast.makeText(
+                context,
+                R.string.folder_home_no_space,
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        launcher.modelWriter.addItemToDatabase(
+            folderInfo,
+            CONTAINER_DESKTOP,
+            screenId,
+            cell[0],
+            cell[1],
+        )
+        if (name.isNotEmpty()) {
+            folderInfo.setTitle(name, launcher.modelWriter)
+        }
+        picked.forEach { app -> addAppToFolder(folderInfo, app, launcher) }
+        requestRefresh()
+    }
+
+    private fun addAppToFolder(
+        folderInfo: FolderInfo,
+        app: AppInfo,
+        launcher: Launcher,
+    ) {
+        val member = app.makeWorkspaceItem(context)
+        member.rank = folderInfo.contents.size
+        folderInfo.add(member)
+        // Rank is the source of truth for folder contents, so the cell
+        // fields are unused; -1 matches how collection members are added
+        // elsewhere (LauncherAccessibilityDelegate).
+        launcher.modelWriter.addItemToDatabase(member, folderInfo.id, -1, -1, -1)
+    }
+
+    /**
+     * Finds a free workspace cell for [item], mirroring
+     * LauncherAccessibilityDelegate.findSpaceOnWorkspace. Returns the screen
+     * id and fills [outCell], or -1 when no screen could be made available.
+     */
+    private fun findFreeWorkspaceCell(item: ItemInfo, outCell: IntArray): Int {
+        val launcher = context.launcherNullable ?: return -1
+        val workspace = launcher.workspace
+        val screens = workspace.screenOrder
+        for (index in 0 until screens.size()) {
+            val layout = workspace.getPageAt(index) as? CellLayout ?: continue
+            if (layout.findCellForSpan(outCell, item.spanX, item.spanY)) {
+                return screens.get(index)
+            }
+        }
+        workspace.addExtraEmptyScreens()
+        val emptyScreenIds = workspace.commitExtraEmptyScreens()
+        if (emptyScreenIds.isEmpty) {
+            return -1
+        }
+        val screenId = emptyScreenIds.array.get(0)
+        val layout = workspace.getScreenWithId(screenId)
+        return if (layout.findCellForSpan(outCell, item.spanX, item.spanY)) {
+            screenId
+        } else {
+            -1
+        }
     }
 
     /**
@@ -1305,6 +1490,7 @@ class FolderHomeView @JvmOverloads constructor(
         private const val PAGE_BUTTON_TEXT_SIZE_SP = 20f
         private const val PAGE_BUTTON_FILL_ALPHA = 0x1A
         private const val DISABLED_BUTTON_ALPHA = 0.35f
+        private const val NEW_FOLDER_GLYPH = "+"
         private const val PREV_PAGE_GLYPH = "‹"
         private const val NEXT_PAGE_GLYPH = "›"
         private const val DOT_SIZE_DP = 6
