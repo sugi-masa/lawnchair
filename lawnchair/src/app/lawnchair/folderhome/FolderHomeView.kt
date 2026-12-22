@@ -845,8 +845,7 @@ class FolderHomeView @JvmOverloads constructor(
             .show()
     }
 
-    private fun accentPrefs() =
-        context.getSharedPreferences(ACCENT_PREFS_NAME, Context.MODE_PRIVATE)
+    private fun accentPrefs() = context.getSharedPreferences(ACCENT_PREFS_NAME, Context.MODE_PRIVATE)
 
     private fun accentKey(folderId: Int) = "folder_$folderId"
 
