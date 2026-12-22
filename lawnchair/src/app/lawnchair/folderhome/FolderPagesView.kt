@@ -65,6 +65,9 @@ class FolderPagesView @JvmOverloads constructor(
     /** Called when the header back button is tapped. */
     var onBackRequested: (() -> Unit)? = null
 
+    /** Called when an app cell is long-pressed (unit 10: remove from folder). */
+    var onAppLongPressed: ((FolderEntry, ItemInfo) -> Unit)? = null
+
     /** Index of the folder currently shown, or -1 when there are no folders. */
     val currentFolderIndex: Int
         get() = if (entries.isEmpty()) -1 else pager.currentPage
@@ -279,7 +282,7 @@ class FolderPagesView @JvmOverloads constructor(
             }
             for (column in 0 until APPS_PER_ROW) {
                 val cell = if (column < rowApps.size) {
-                    createAppCell(rowApps[column])
+                    createAppCell(entry, rowApps[column])
                 } else {
                     View(context)
                 }
@@ -393,17 +396,22 @@ class FolderPagesView @JvmOverloads constructor(
         }
     }
 
-    private fun createAppCell(item: ItemInfo): View {
+    private fun createAppCell(entry: FolderEntry, item: ItemInfo): View {
         val cell = LinearLayout(context).apply {
             orientation = VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             val paddingV = dp(CELL_PADDING_V_DP)
             setPadding(dp(CELL_PADDING_H_DP), paddingV, dp(CELL_PADDING_H_DP), paddingV)
             isClickable = true
+            isLongClickable = true
             tag = item
             contentDescription = item.title?.toString()
             applyPressFeedback()
             setOnClickListener(ItemClickHandler.INSTANCE)
+            setOnLongClickListener {
+                onAppLongPressed?.invoke(entry, item)
+                true
+            }
         }
         val icon = ImageView(context).apply {
             (item as? ItemInfoWithIcon)?.let { setImageDrawable(it.newIcon(context)) }

@@ -359,6 +359,7 @@ class FolderHomeView @JvmOverloads constructor(
             dp(DOCK_RESERVED_BOTTOM_DP),
         )
         folderPages.onBackRequested = { closeFolderPage() }
+        folderPages.onAppLongPressed = { entry, item -> showRemoveAppDialog(entry, item) }
         addView(folderPages, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         // The dock is common to both layers and stays fixed while they cross.
@@ -763,12 +764,12 @@ class FolderHomeView @JvmOverloads constructor(
     }
 
     /**
-     * Folder editing (units 8-9, minimal): long-pressing a hub card offers
-     * rename, adding apps and delete, and the hub header's "+" button creates
-     * a folder. All go through the launcher's model writer, so the change
+     * Folder editing (units 8-10, minimal): long-pressing a hub card offers
+     * rename, adding apps and delete, the hub header's "+" button creates a
+     * folder, and long-pressing an app on a folder page removes it from that
+     * folder. All go through the launcher's model writer, so the change
      * persists in the same database the standard folder UI uses and the model
-     * callbacks refresh this view. Removing apps from a folder is a later
-     * unit.
+     * callbacks refresh this view.
      */
     private fun showFolderEditMenu(entry: FolderEntry) {
         val actions = arrayOf(
@@ -820,6 +821,61 @@ class FolderHomeView @JvmOverloads constructor(
                 // and its shortcut rows go away, the apps stay installed and
                 // remain reachable from All Apps.
                 launcher.modelWriter.deleteCollectionAndContentsFromDatabase(entry.info)
+                requestRefresh()
+            }
+            .show()
+    }
+
+    /**
+     * Removes an app from a folder (unit 10), after a confirmation. The app
+     * itself stays installed and reachable from All Apps; only its shortcut
+     * row in this folder goes away. Removing the last app deletes the folder
+     * too, since the model loader deletes empty folders when it next
+     * sanitizes the database anyway.
+     */
+    private fun showRemoveAppDialog(entry: FolderEntry, item: ItemInfo) {
+        val appTitle = item.title?.toString().orEmpty()
+        val isLastApp = entry.info.getContents().size <= 1
+        val message = if (isLastApp) {
+            context.getString(
+                R.string.folder_home_remove_last_app_confirm,
+                appTitle,
+                entry.title,
+            )
+        } else {
+            context.getString(
+                R.string.folder_home_remove_app_confirm,
+                appTitle,
+                entry.title,
+            )
+        }
+        AlertDialog.Builder(context)
+            .setTitle(R.string.folder_home_remove_app)
+            .setMessage(message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.folder_home_remove_app) { _, _ ->
+                val launcher = context.launcherNullable ?: return@setPositiveButton
+                if (isLastApp) {
+                    launcher.modelWriter.deleteCollectionAndContentsFromDatabase(entry.info)
+                } else {
+                    // Same shape as Folder.removeFolderContent plus the DB
+                    // row delete the standard drag-out path performs.
+                    entry.info.getContents().remove(item)
+                    launcher.modelWriter.notifyItemModified(entry.info)
+                    launcher.modelWriter.deleteItemFromDatabase(
+                        item,
+                        "removed from folder via folder home",
+                    )
+                    // Close the rank gap so the stored order matches the
+                    // order shown here (the loader re-ranks too, but only
+                    // on the next model load).
+                    entry.info.getContents().forEachIndexed { rank, member ->
+                        if (member.rank != rank) {
+                            member.rank = rank
+                            launcher.modelWriter.updateItemInDatabase(member)
+                        }
+                    }
+                }
                 requestRefresh()
             }
             .show()

@@ -1128,7 +1128,7 @@
     <string name="folder_home_widget_dock_empty">No dock apps yet.\nSwipe up anywhere for all apps.</string>
     <string name="folder_home_summary_apps">Starts with %1$s</string>
     <string name="folder_home_summary_empty">No apps in this folder yet.</string>
-    <string name="folder_home_page_hint">Swipe sideways for another space · Swipe up for all apps</string>
+    <string name="folder_home_page_hint">Swipe sideways for another space · Long-press an app to remove it · Swipe up for all apps</string>
     <string name="folder_home_rename_folder">Rename folder</string>
     <string name="folder_home_delete_folder">Delete folder</string>
     <string name="folder_home_delete_folder_confirm">Delete “%1$s”? The apps inside stay installed and remain in All Apps.</string>
@@ -1138,4 +1138,7 @@
     <string name="folder_home_pick_apps_required">Pick at least one app.</string>
     <string name="folder_home_no_apps_to_add">No more apps to add.</string>
     <string name="folder_home_no_space">Could not find space for a new folder.</string>
+    <string name="folder_home_remove_app">Remove from folder</string>
+    <string name="folder_home_remove_app_confirm">Remove “%1$s” from “%2$s”? The app stays installed and remains in All Apps.</string>
+    <string name="folder_home_remove_last_app_confirm">Remove “%1$s” from “%2$s”? It is the last app in this folder, so the folder will be deleted too. The app stays installed and remains in All Apps.</string>
 </resources>
