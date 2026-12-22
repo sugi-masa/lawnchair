@@ -25,7 +25,12 @@
     </plurals>
     <string name="folder_home_widgets_label">WIDGETS &amp; STATUS</string>
     <string name="folder_home_hub_title">マイフォルダ空間</string>
-    <string name="folder_home_space_count">%1$d フォルダ</string>
+    <plurals name="folder_home_space_count">
+        <item quantity="other">%1$d フォルダ</item>
+    </plurals>
+    <plurals name="folder_home_spaces_count">
+        <item quantity="other">%1$d空間</item>
+    </plurals>
     <string name="folder_home_prev_page">前のページ</string>
     <string name="folder_home_next_page">次のページ</string>
     <string name="folder_home_back_to_spaces">‹ 空間一覧</string>
@@ -37,7 +42,8 @@
     <string name="folder_home_widget_battery">電池 %1$d%%</string>
     <string name="folder_home_widget_battery_charging">電池 %1$d%%・充電中</string>
     <string name="folder_home_widget_spaces_title">空間サマリー</string>
-    <string name="folder_home_widget_spaces_summary">%1$d空間・フォルダ内%2$dアプリ\n最大は「%3$s」（%4$dアプリ）</string>
+    <string name="folder_home_widget_spaces_summary">%1$s・フォルダ内%2$s\n最大は%3$s</string>
+    <string name="folder_home_widget_largest">「%1$s」（%2$s）</string>
     <string name="folder_home_widget_spaces_empty">空間はまだありません。\nフォルダを作るとここに要約が出ます。</string>
     <string name="folder_home_widget_dock_title">ドック</string>
     <string name="folder_home_widget_dock_summary">%1$s\n上スワイプで全アプリ一覧を開けます。</string>

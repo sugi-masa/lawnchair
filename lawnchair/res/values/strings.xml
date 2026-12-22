@@ -1109,7 +1109,14 @@
     </plurals>
     <string name="folder_home_widgets_label">WIDGETS &amp; STATUS</string>
     <string name="folder_home_hub_title">My Folder Spaces</string>
-    <string name="folder_home_space_count">%1$d folders</string>
+    <plurals name="folder_home_space_count">
+        <item quantity="one">%1$d folder</item>
+        <item quantity="other">%1$d folders</item>
+    </plurals>
+    <plurals name="folder_home_spaces_count">
+        <item quantity="one">%1$d space</item>
+        <item quantity="other">%1$d spaces</item>
+    </plurals>
     <string name="folder_home_prev_page">Previous page</string>
     <string name="folder_home_next_page">Next page</string>
     <string name="folder_home_back_to_spaces">‹ Spaces</string>
@@ -1121,7 +1128,8 @@
     <string name="folder_home_widget_battery">Battery %1$d%%</string>
     <string name="folder_home_widget_battery_charging">Battery %1$d%% · charging</string>
     <string name="folder_home_widget_spaces_title">SPACES</string>
-    <string name="folder_home_widget_spaces_summary">%1$d spaces · %2$d apps in folders\nLargest: %3$s (%4$d apps)</string>
+    <string name="folder_home_widget_spaces_summary">%1$s · %2$s in folders\nLargest: %3$s</string>
+    <string name="folder_home_widget_largest">%1$s (%2$s)</string>
     <string name="folder_home_widget_spaces_empty">No spaces yet.\nFolders you create will be summarized here.</string>
     <string name="folder_home_widget_dock_title">DOCK</string>
     <string name="folder_home_widget_dock_summary">%1$s\nSwipe up anywhere for all apps.</string>

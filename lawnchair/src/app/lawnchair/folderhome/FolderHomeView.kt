@@ -107,6 +107,7 @@ class FolderHomeView @JvmOverloads constructor(
     private var dockEntries: List<ItemInfoWithIcon> = emptyList()
     private var totalFolders = 0
     private var refreshQueued = false
+    private var refreshPending = false
 
     private var openFolderId = NO_FOLDER_ID
     private var lastFolderId = NO_FOLDER_ID
@@ -529,23 +530,44 @@ class FolderHomeView @JvmOverloads constructor(
         rebuildDock()
     }
 
+    /**
+     * Refreshes the hub from the model, coalescing bursts into one snapshot
+     * plus at most one trailing snapshot. The trailing pass matters because
+     * ModelWriter notifies callbacks before the item lands in BgDataModel
+     * (that happens later on the model thread): creating a folder fires
+     * add/title/member notifications in a row, and a snapshot queued by the
+     * first one runs before the later model writes, so dropping the later
+     * requests would leave the hub one step behind until the next event.
+     */
     private fun requestRefresh() {
-        if (refreshQueued) return
+        if (refreshQueued) {
+            refreshPending = true
+            return
+        }
         refreshQueued = true
         LauncherAppState.getInstance(context).model.loadAsync { dataModel ->
             if (dataModel == null) {
-                Executors.MAIN_EXECUTOR.execute { refreshQueued = false }
+                Executors.MAIN_EXECUTOR.execute { finishRefresh() }
                 return@loadAsync
             }
             val entries = buildFolderEntries(dataModel)
             val dock = buildDockEntries(dataModel)
             Executors.MAIN_EXECUTOR.execute {
-                refreshQueued = false
                 if (isAttachedToWindow) {
                     dockEntries = dock
                     applyFolderEntries(entries)
                 }
+                finishRefresh()
             }
+        }
+    }
+
+    /** Clears the in-flight flag and runs the trailing refresh, if any. */
+    private fun finishRefresh() {
+        refreshQueued = false
+        if (refreshPending) {
+            refreshPending = false
+            requestRefresh()
         }
     }
 
@@ -1060,7 +1082,11 @@ class FolderHomeView @JvmOverloads constructor(
 
     /** Refreshes the section header: space count, page dots and arrow states. */
     private fun updateHubHeader() {
-        hubCountBadge.text = resources.getString(R.string.folder_home_space_count, totalFolders)
+        hubCountBadge.text = resources.getQuantityString(
+            R.plurals.folder_home_space_count,
+            totalFolders,
+            totalFolders,
+        )
         val pageCount = folderPager.pageCount
         val current = folderPager.currentPage
         hubDots.removeAllViews()
@@ -1351,19 +1377,39 @@ class FolderHomeView @JvmOverloads constructor(
 
     /** Refreshes the space/dock summary pages and the spaces chip. */
     private fun updateWidgetSummaries() {
-        widgetSpacesChip.text =
-            resources.getString(R.string.folder_home_space_count, totalFolders)
+        widgetSpacesChip.text = resources.getQuantityString(
+            R.plurals.folder_home_space_count,
+            totalFolders,
+            totalFolders,
+        )
         val totalApps = currentEntries.sumOf { it.appCount }
         val largest = currentEntries.maxByOrNull { it.appCount }
         widgetSpacesSummary.text = if (largest == null) {
             context.getString(R.string.folder_home_widget_spaces_empty)
         } else {
+            // Compose from plural-aware pieces so every count agrees
+            // ("1 space", "1 app") instead of only the first one.
             context.getString(
                 R.string.folder_home_widget_spaces_summary,
-                totalFolders,
-                totalApps,
-                largest.title,
-                largest.appCount,
+                resources.getQuantityString(
+                    R.plurals.folder_home_spaces_count,
+                    totalFolders,
+                    totalFolders,
+                ),
+                resources.getQuantityString(
+                    R.plurals.folder_home_app_count,
+                    totalApps,
+                    totalApps,
+                ),
+                context.getString(
+                    R.string.folder_home_widget_largest,
+                    largest.title,
+                    resources.getQuantityString(
+                        R.plurals.folder_home_app_count,
+                        largest.appCount,
+                        largest.appCount,
+                    ),
+                ),
             )
         }
         val dockNames = dockEntries.mapNotNull { it.title?.toString() }
