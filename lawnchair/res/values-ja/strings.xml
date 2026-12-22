@@ -18,7 +18,7 @@
     <string name="generic_smartspace_concatenated_desc">%1$s、%2$s</string>
     <string name="accessibility_smartspace_page">%1$d/%2$d ページ</string>
     <string name="folder_home_title">フォルダホーム</string>
-    <string name="folder_home_no_folders">フォルダがありません</string>
+    <string name="folder_home_no_folders">フォルダがありません\nタップして作成</string>
     <string name="folder_home_unnamed_folder">フォルダ</string>
     <plurals name="folder_home_app_count">
         <item quantity="other">%1$d個のアプリ</item>
@@ -63,4 +63,13 @@
     <string name="folder_home_remove_app">フォルダから取り出す</string>
     <string name="folder_home_remove_app_confirm">「%1$s」を「%2$s」から取り出しますか？アプリ自体は消えず、全アプリ一覧に残ります。</string>
     <string name="folder_home_remove_last_app_confirm">「%1$s」を「%2$s」から取り出しますか？最後の1件なので、フォルダも一緒に削除されます。アプリ自体は消えず、全アプリ一覧に残ります。</string>
+    <string name="folder_home_accent_color">アクセント色</string>
+    <string name="folder_home_accent_red">赤</string>
+    <string name="folder_home_accent_purple">紫</string>
+    <string name="folder_home_accent_indigo">藍</string>
+    <string name="folder_home_accent_blue">青</string>
+    <string name="folder_home_accent_teal">青緑</string>
+    <string name="folder_home_accent_green">緑</string>
+    <string name="folder_home_accent_amber">黄</string>
+    <string name="folder_home_accent_orange">橙</string>
 </resources>

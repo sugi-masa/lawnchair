@@ -308,6 +308,14 @@ class FolderHomeView @JvmOverloads constructor(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, EMPTY_TEXT_SIZE_SP)
             gravity = Gravity.CENTER
             visibility = View.GONE
+            // The empty state is itself the create affordance, so a first
+            // folder does not depend on finding the header "+" button.
+            isClickable = true
+            contentDescription = context.getString(R.string.folder_home_create_folder)
+            val emptyPadding = dp(EMPTY_PADDING_DP)
+            setPadding(emptyPadding, emptyPadding, emptyPadding, emptyPadding)
+            applyPressFeedback()
+            setOnClickListener { showCreateFolderDialog() }
         }
         folderZone.addView(
             emptyLabel,
@@ -590,7 +598,7 @@ class FolderHomeView @JvmOverloads constructor(
                     previewItems = contents.mapNotNull { it as? ItemInfoWithIcon }
                         .take(PREVIEW_ITEM_COUNT),
                     apps = contents,
-                    accentColor = ACCENT_COLORS[Math.floorMod(info.id, ACCENT_COLORS.size)],
+                    accentColor = accentColorFor(info.id),
                 )
             }
         }
@@ -786,8 +794,8 @@ class FolderHomeView @JvmOverloads constructor(
     }
 
     /**
-     * Folder editing (units 8-10, minimal): long-pressing a hub card offers
-     * rename, adding apps and delete, the hub header's "+" button creates a
+     * Folder editing (units 8-12, minimal): long-pressing a hub card offers
+     * rename, adding apps, accent color and delete, the hub header's "+" button creates a
      * folder, and long-pressing an app on a folder page removes it from that
      * folder. All go through the launcher's model writer, so the change
      * persists in the same database the standard folder UI uses and the model
@@ -797,6 +805,7 @@ class FolderHomeView @JvmOverloads constructor(
         val actions = arrayOf(
             context.getString(R.string.folder_home_rename_folder),
             context.getString(R.string.folder_home_add_apps),
+            context.getString(R.string.folder_home_accent_color),
             context.getString(R.string.folder_home_delete_folder),
         )
         AlertDialog.Builder(context)
@@ -805,10 +814,53 @@ class FolderHomeView @JvmOverloads constructor(
                 when (which) {
                     0 -> showRenameFolderDialog(entry)
                     1 -> showAddAppsDialog(entry)
-                    2 -> showDeleteFolderDialog(entry)
+                    2 -> showAccentColorDialog(entry)
+                    3 -> showDeleteFolderDialog(entry)
                 }
             }
             .show()
+    }
+
+    /**
+     * Accent color choice (unit 12). The launcher model has no per-folder
+     * color field, so the chosen palette index is kept in a small private
+     * preferences file keyed by folder id; folders without a stored choice
+     * keep the id-derived default they had before. The summary card on the
+     * folder layer reads the same entry color, so both layers change
+     * together on the next refresh.
+     */
+    private fun showAccentColorDialog(entry: FolderEntry) {
+        val names = ACCENT_COLOR_NAMES.map { context.getString(it) }.toTypedArray()
+        val current = ACCENT_COLORS.indexOf(entry.accentColor).coerceAtLeast(0)
+        AlertDialog.Builder(context)
+            .setTitle(R.string.folder_home_accent_color)
+            .setSingleChoiceItems(names, current) { dialog, which ->
+                accentPrefs().edit()
+                    .putInt(accentKey(entry.info.id), which)
+                    .apply()
+                dialog.dismiss()
+                requestRefresh()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun accentPrefs() =
+        context.getSharedPreferences(ACCENT_PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun accentKey(folderId: Int) = "folder_$folderId"
+
+    private fun clearAccentChoice(folderId: Int) {
+        accentPrefs().edit().remove(accentKey(folderId)).apply()
+    }
+
+    private fun accentColorFor(folderId: Int): Int {
+        val stored = accentPrefs().getInt(accentKey(folderId), NO_ACCENT_CHOICE)
+        return if (stored in ACCENT_COLORS.indices) {
+            ACCENT_COLORS[stored]
+        } else {
+            ACCENT_COLORS[Math.floorMod(folderId, ACCENT_COLORS.size)]
+        }
     }
 
     private fun showRenameFolderDialog(entry: FolderEntry) {
@@ -843,6 +895,7 @@ class FolderHomeView @JvmOverloads constructor(
                 // and its shortcut rows go away, the apps stay installed and
                 // remain reachable from All Apps.
                 launcher.modelWriter.deleteCollectionAndContentsFromDatabase(entry.info)
+                clearAccentChoice(entry.info.id)
                 requestRefresh()
             }
             .show()
@@ -879,6 +932,7 @@ class FolderHomeView @JvmOverloads constructor(
                 val launcher = context.launcherNullable ?: return@setPositiveButton
                 if (isLastApp) {
                     launcher.modelWriter.deleteCollectionAndContentsFromDatabase(entry.info)
+                    clearAccentChoice(entry.info.id)
                 } else {
                     // Same shape as Folder.removeFolderContent plus the DB
                     // row delete the standard drag-out path performs.
@@ -1627,9 +1681,23 @@ class FolderHomeView @JvmOverloads constructor(
         private const val DOCK_CENTER_LABEL_SIZE_SP = 9f
 
         private const val EMPTY_TEXT_SIZE_SP = 15f
+        private const val EMPTY_PADDING_DP = 24
+        private const val ACCENT_PREFS_NAME = "folder_home_accent_colors"
+        private const val NO_ACCENT_CHOICE = -1
         private const val FOLDER_NAME_TEXT_SIZE_SP = 13f
         private const val APP_COUNT_TEXT_SIZE_SP = 11f
         private const val SECONDARY_TEXT_ALPHA = 0.7f
+
+        private val ACCENT_COLOR_NAMES = intArrayOf(
+            R.string.folder_home_accent_red,
+            R.string.folder_home_accent_purple,
+            R.string.folder_home_accent_indigo,
+            R.string.folder_home_accent_blue,
+            R.string.folder_home_accent_teal,
+            R.string.folder_home_accent_green,
+            R.string.folder_home_accent_amber,
+            R.string.folder_home_accent_orange,
+        )
 
         private val ACCENT_COLORS = intArrayOf(
             0xFFEF5350.toInt(),

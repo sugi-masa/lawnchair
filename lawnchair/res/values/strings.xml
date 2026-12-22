@@ -1101,7 +1101,7 @@
 
     <string name="folder_home_title">Folder Home</string>
     <string name="folder_home_widget_zone">Widgets</string>
-    <string name="folder_home_no_folders">No folders yet</string>
+    <string name="folder_home_no_folders">No folders yet\nTap here to create one</string>
     <string name="folder_home_unnamed_folder">Folder</string>
     <plurals name="folder_home_app_count">
         <item quantity="one">%1$d app</item>
@@ -1149,4 +1149,13 @@
     <string name="folder_home_remove_app">Remove from folder</string>
     <string name="folder_home_remove_app_confirm">Remove “%1$s” from “%2$s”? The app stays installed and remains in All Apps.</string>
     <string name="folder_home_remove_last_app_confirm">Remove “%1$s” from “%2$s”? It is the last app in this folder, so the folder will be deleted too. The app stays installed and remains in All Apps.</string>
+    <string name="folder_home_accent_color">Accent color</string>
+    <string name="folder_home_accent_red">Red</string>
+    <string name="folder_home_accent_purple">Purple</string>
+    <string name="folder_home_accent_indigo">Indigo</string>
+    <string name="folder_home_accent_blue">Blue</string>
+    <string name="folder_home_accent_teal">Teal</string>
+    <string name="folder_home_accent_green">Green</string>
+    <string name="folder_home_accent_amber">Amber</string>
+    <string name="folder_home_accent_orange">Orange</string>
 </resources>
