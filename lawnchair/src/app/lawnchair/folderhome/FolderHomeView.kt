@@ -588,7 +588,15 @@ class FolderHomeView @JvmOverloads constructor(
                     folders.add(item)
                 }
             }
-            return folders.sortedWith(FOLDER_ORDER).map { info ->
+            // Workspace order is the base; a stored manual order (unit 13)
+            // wins where it names a folder, and folders it does not name
+            // (newly created ones) keep their base order after the rest.
+            // sortedBy is stable, so equal keys preserve the base order.
+            val storedOrder = storedFolderOrder()
+            val ordered = folders.sortedWith(FOLDER_ORDER).sortedBy { info ->
+                storedOrder.indexOf(info.id).takeIf { it >= 0 } ?: Int.MAX_VALUE
+            }
+            return ordered.map { info ->
                 val contents = info.getContents()
                 FolderEntry(
                     info = info,
@@ -794,31 +802,63 @@ class FolderHomeView @JvmOverloads constructor(
     }
 
     /**
-     * Folder editing (units 8-12, minimal): long-pressing a hub card offers
-     * rename, adding apps, accent color and delete, the hub header's "+" button creates a
-     * folder, and long-pressing an app on a folder page removes it from that
-     * folder. All go through the launcher's model writer, so the change
-     * persists in the same database the standard folder UI uses and the model
-     * callbacks refresh this view.
+     * Folder editing (units 8-13, minimal): long-pressing a hub card offers
+     * rename, adding apps, accent color, moving earlier/later and delete,
+     * the hub header's "+" button creates a folder, and long-pressing an
+     * app on a folder page removes it from that folder. Model changes go
+     * through the launcher's model writer, so they persist in the same
+     * database the standard folder UI uses and the model callbacks refresh
+     * this view; accent color and manual order live in private preferences
+     * because the model has no fields for them.
      */
     private fun showFolderEditMenu(entry: FolderEntry) {
-        val actions = arrayOf(
-            context.getString(R.string.folder_home_rename_folder),
-            context.getString(R.string.folder_home_add_apps),
-            context.getString(R.string.folder_home_accent_color),
-            context.getString(R.string.folder_home_delete_folder),
+        val index = currentEntries.indexOfFirst { it.info.id == entry.info.id }
+        val actions = mutableListOf<Pair<Int, () -> Unit>>(
+            R.string.folder_home_rename_folder to { showRenameFolderDialog(entry) },
+            R.string.folder_home_add_apps to { showAddAppsDialog(entry) },
+            R.string.folder_home_accent_color to { showAccentColorDialog(entry) },
         )
+        if (index > 0) {
+            actions.add(R.string.folder_home_move_earlier to { moveFolder(entry, -1) })
+        }
+        if (index >= 0 && index < currentEntries.lastIndex) {
+            actions.add(R.string.folder_home_move_later to { moveFolder(entry, 1) })
+        }
+        actions.add(R.string.folder_home_delete_folder to { showDeleteFolderDialog(entry) })
         AlertDialog.Builder(context)
             .setTitle(entry.title)
-            .setItems(actions) { _, which ->
-                when (which) {
-                    0 -> showRenameFolderDialog(entry)
-                    1 -> showAddAppsDialog(entry)
-                    2 -> showAccentColorDialog(entry)
-                    3 -> showDeleteFolderDialog(entry)
-                }
+            .setItems(actions.map { context.getString(it.first) }.toTypedArray()) { _, which ->
+                actions[which].second()
             }
             .show()
+    }
+
+    /**
+     * Manual folder order (unit 13). The hub order used to follow the
+     * workspace position of each folder, which the user cannot change from
+     * this layer. Moving a folder swaps it with its neighbour in the
+     * displayed order and stores the whole id list, so the order survives
+     * restarts and stale ids of deleted folders drop out on the next move.
+     */
+    private fun moveFolder(entry: FolderEntry, delta: Int) {
+        val ids = currentEntries.map { it.info.id }.toMutableList()
+        val index = ids.indexOf(entry.info.id)
+        val target = index + delta
+        if (index < 0 || target !in ids.indices) return
+        val movedId = ids[index]
+        ids[index] = ids[target]
+        ids[target] = movedId
+        orderPrefs().edit()
+            .putString(ORDER_KEY, ids.joinToString(ORDER_SEPARATOR))
+            .apply()
+        requestRefresh()
+    }
+
+    private fun orderPrefs() = context.getSharedPreferences(ORDER_PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun storedFolderOrder(): List<Int> {
+        val stored = orderPrefs().getString(ORDER_KEY, null) ?: return emptyList()
+        return stored.split(ORDER_SEPARATOR).mapNotNull { it.toIntOrNull() }
     }
 
     /**
@@ -849,8 +889,13 @@ class FolderHomeView @JvmOverloads constructor(
 
     private fun accentKey(folderId: Int) = "folder_$folderId"
 
-    private fun clearAccentChoice(folderId: Int) {
+    /** Drops a deleted folder's accent choice and its stored-order slot. */
+    private fun clearFolderPrefs(folderId: Int) {
         accentPrefs().edit().remove(accentKey(folderId)).apply()
+        val remaining = storedFolderOrder().filter { it != folderId }
+        orderPrefs().edit()
+            .putString(ORDER_KEY, remaining.joinToString(ORDER_SEPARATOR))
+            .apply()
     }
 
     private fun accentColorFor(folderId: Int): Int {
@@ -894,7 +939,7 @@ class FolderHomeView @JvmOverloads constructor(
                 // and its shortcut rows go away, the apps stay installed and
                 // remain reachable from All Apps.
                 launcher.modelWriter.deleteCollectionAndContentsFromDatabase(entry.info)
-                clearAccentChoice(entry.info.id)
+                clearFolderPrefs(entry.info.id)
                 requestRefresh()
             }
             .show()
@@ -931,7 +976,7 @@ class FolderHomeView @JvmOverloads constructor(
                 val launcher = context.launcherNullable ?: return@setPositiveButton
                 if (isLastApp) {
                     launcher.modelWriter.deleteCollectionAndContentsFromDatabase(entry.info)
-                    clearAccentChoice(entry.info.id)
+                    clearFolderPrefs(entry.info.id)
                 } else {
                     // Same shape as Folder.removeFolderContent plus the DB
                     // row delete the standard drag-out path performs.
@@ -1683,6 +1728,9 @@ class FolderHomeView @JvmOverloads constructor(
         private const val EMPTY_PADDING_DP = 24
         private const val ACCENT_PREFS_NAME = "folder_home_accent_colors"
         private const val NO_ACCENT_CHOICE = -1
+        private const val ORDER_PREFS_NAME = "folder_home_order"
+        private const val ORDER_KEY = "folder_order"
+        private const val ORDER_SEPARATOR = ","
         private const val FOLDER_NAME_TEXT_SIZE_SP = 13f
         private const val APP_COUNT_TEXT_SIZE_SP = 11f
         private const val SECONDARY_TEXT_ALPHA = 0.7f

@@ -64,6 +64,8 @@
     <string name="folder_home_remove_app_confirm">「%1$s」を「%2$s」から取り出しますか？アプリ自体は消えず、全アプリ一覧に残ります。</string>
     <string name="folder_home_remove_last_app_confirm">「%1$s」を「%2$s」から取り出しますか？最後の1件なので、フォルダも一緒に削除されます。アプリ自体は消えず、全アプリ一覧に残ります。</string>
     <string name="folder_home_accent_color">アクセント色</string>
+    <string name="folder_home_move_earlier">前へ移動</string>
+    <string name="folder_home_move_later">後へ移動</string>
     <string name="folder_home_accent_red">赤</string>
     <string name="folder_home_accent_purple">紫</string>
     <string name="folder_home_accent_indigo">藍</string>

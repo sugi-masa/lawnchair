@@ -1150,6 +1150,8 @@
     <string name="folder_home_remove_app_confirm">Remove “%1$s” from “%2$s”? The app stays installed and remains in All Apps.</string>
     <string name="folder_home_remove_last_app_confirm">Remove “%1$s” from “%2$s”? It is the last app in this folder, so the folder will be deleted too. The app stays installed and remains in All Apps.</string>
     <string name="folder_home_accent_color">Accent color</string>
+    <string name="folder_home_move_earlier">Move earlier</string>
+    <string name="folder_home_move_later">Move later</string>
     <string name="folder_home_accent_red">Red</string>
     <string name="folder_home_accent_purple">Purple</string>
     <string name="folder_home_accent_indigo">Indigo</string>
