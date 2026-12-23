@@ -65,7 +65,7 @@ class FolderPagesView @JvmOverloads constructor(
     /** Called when the header back button is tapped. */
     var onBackRequested: (() -> Unit)? = null
 
-    /** Called when an app cell is long-pressed (unit 10: remove from folder). */
+    /** Called when an app cell is long-pressed (unit 14: move / remove menu). */
     var onAppLongPressed: ((FolderEntry, ItemInfo) -> Unit)? = null
 
     /** Index of the folder currently shown, or -1 when there are no folders. */

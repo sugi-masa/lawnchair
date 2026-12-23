@@ -368,7 +368,7 @@ class FolderHomeView @JvmOverloads constructor(
             dp(DOCK_RESERVED_BOTTOM_DP),
         )
         folderPages.onBackRequested = { closeFolderPage() }
-        folderPages.onAppLongPressed = { entry, item -> showRemoveAppDialog(entry, item) }
+        folderPages.onAppLongPressed = { entry, item -> showAppEditMenu(entry, item) }
         addView(folderPages, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         // The dock is common to both layers and stays fixed while they cross.
@@ -952,6 +952,56 @@ class FolderHomeView @JvmOverloads constructor(
      * too, since the model loader deletes empty folders when it next
      * sanitizes the database anyway.
      */
+    /**
+     * App edit menu (unit 14). Long-pressing an app used to jump straight
+     * to the remove confirmation; it now offers the same move earlier /
+     * move later the hub cards got in unit 13, so the order inside a
+     * folder can be adjusted from this layer too. Removing stays one tap
+     * further, behind its existing confirmation.
+     */
+    private fun showAppEditMenu(entry: FolderEntry, item: ItemInfo) {
+        val contents = entry.info.getContents()
+        val index = contents.indexOf(item)
+        val actions = mutableListOf<Pair<Int, () -> Unit>>()
+        if (index > 0) {
+            actions.add(R.string.folder_home_move_earlier to { moveAppInFolder(entry, item, -1) })
+        }
+        if (index >= 0 && index < contents.lastIndex) {
+            actions.add(R.string.folder_home_move_later to { moveAppInFolder(entry, item, 1) })
+        }
+        actions.add(R.string.folder_home_remove_app to { showRemoveAppDialog(entry, item) })
+        AlertDialog.Builder(context)
+            .setTitle(item.title?.toString().orEmpty())
+            .setItems(actions.map { context.getString(it.first) }.toTypedArray()) { _, which ->
+                actions[which].second()
+            }
+            .show()
+    }
+
+    /**
+     * Swaps an app with its neighbour inside the folder and rewrites the
+     * ranks to match the displayed order, the same rank bookkeeping the
+     * remove path (unit 10) does, so the new order survives a model reload.
+     */
+    private fun moveAppInFolder(entry: FolderEntry, item: ItemInfo, delta: Int) {
+        val launcher = context.launcherNullable ?: return
+        val contents = entry.info.getContents()
+        val index = contents.indexOf(item)
+        val target = index + delta
+        if (index < 0 || target !in contents.indices) return
+        val neighbour = contents[target]
+        contents[target] = item
+        contents[index] = neighbour
+        contents.forEachIndexed { rank, member ->
+            if (member.rank != rank) {
+                member.rank = rank
+                launcher.modelWriter.updateItemInDatabase(member)
+            }
+        }
+        launcher.modelWriter.notifyItemModified(entry.info)
+        requestRefresh()
+    }
+
     private fun showRemoveAppDialog(entry: FolderEntry, item: ItemInfo) {
         val appTitle = item.title?.toString().orEmpty()
         val isLastApp = entry.info.getContents().size <= 1
