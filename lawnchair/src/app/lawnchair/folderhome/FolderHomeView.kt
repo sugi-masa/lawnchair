@@ -946,13 +946,6 @@ class FolderHomeView @JvmOverloads constructor(
     }
 
     /**
-     * Removes an app from a folder (unit 10), after a confirmation. The app
-     * itself stays installed and reachable from All Apps; only its shortcut
-     * row in this folder goes away. Removing the last app deletes the folder
-     * too, since the model loader deletes empty folders when it next
-     * sanitizes the database anyway.
-     */
-    /**
      * App edit menu (unit 14). Long-pressing an app used to jump straight
      * to the remove confirmation; it now offers the same move earlier /
      * move later the hub cards got in unit 13, so the order inside a
@@ -1002,6 +995,13 @@ class FolderHomeView @JvmOverloads constructor(
         requestRefresh()
     }
 
+    /**
+     * Removes an app from a folder (unit 10), after a confirmation. The app
+     * itself stays installed and reachable from All Apps; only its shortcut
+     * row in this folder goes away. Removing the last app deletes the folder
+     * too, since the model loader deletes empty folders when it next
+     * sanitizes the database anyway.
+     */
     private fun showRemoveAppDialog(entry: FolderEntry, item: ItemInfo) {
         val appTitle = item.title?.toString().orEmpty()
         val isLastApp = entry.info.getContents().size <= 1
