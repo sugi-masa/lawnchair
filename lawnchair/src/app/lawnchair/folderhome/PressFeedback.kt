@@ -19,6 +19,7 @@ internal fun View.applyPressFeedback(pressedScale: Float = 0.96f) {
                 view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 view.animatePressScale(pressedScale)
             }
+
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animatePressScale(1f)
         }
         false
