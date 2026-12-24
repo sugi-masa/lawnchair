@@ -64,14 +64,13 @@ object LayoutText {
         return root.toString(JSON_INDENT)
     }
 
-    private fun appJson(app: LayoutAppRef): JSONObject =
-        JSONObject().apply {
-            put("label", app.label)
-            app.component?.let { put("component", it) }
-            app.packageName?.let { put("package", it) }
-            put("user", app.userSerial)
-            app.category?.let { put("category", it) }
-        }
+    private fun appJson(app: LayoutAppRef): JSONObject = JSONObject().apply {
+        put("label", app.label)
+        app.component?.let { put("component", it) }
+        app.packageName?.let { put("package", it) }
+        put("user", app.userSerial)
+        app.category?.let { put("category", it) }
+    }
 
     /**
      * Parses layout text. Throws [IllegalArgumentException] with a short
