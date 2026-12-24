@@ -1175,4 +1175,21 @@
     <string name="folder_home_layout_preview_unknown">Not installed, skipped: %1$s</string>
     <string name="folder_home_layout_duplicate">%1$s appears in more than one folder.</string>
     <string name="folder_home_layout_error">Could not read this layout: %1$s</string>
+    <string name="folder_home_layout_auto">Auto layout</string>
+    <string name="folder_home_auto_preview_intro">Sort apps into these folders?</string>
+    <string name="folder_home_auto_preview_line">%1$s: %2$d apps (%3$s)</string>
+    <string name="folder_home_auto_preview_note">The dock stays as it is, and the current layout is kept as a backup.</string>
+    <string name="folder_home_auto_empty">There are no apps to place.</string>
+    <string name="folder_home_auto_automation">Automation and keys</string>
+    <string name="folder_home_auto_social">People and mail</string>
+    <string name="folder_home_auto_money">Money and shopping</string>
+    <string name="folder_home_auto_travel">Travel and maps</string>
+    <string name="folder_home_auto_media">Photos and video</string>
+    <string name="folder_home_auto_music">Music</string>
+    <string name="folder_home_auto_games">Games</string>
+    <string name="folder_home_auto_health">Health</string>
+    <string name="folder_home_auto_study">Reading and study</string>
+    <string name="folder_home_auto_work">Work</string>
+    <string name="folder_home_auto_tools">Tools</string>
+    <string name="folder_home_auto_other">Other</string>
 </resources>

@@ -15,6 +15,7 @@ import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
@@ -27,6 +28,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.animation.PathInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -68,9 +70,9 @@ import kotlin.math.abs
  * folder in the model under a section header, six cards (2 columns x 3 rows)
  * per page, paging horizontally inside the zone only.
  *
- * There is no gesture out of the hub into the workspace: swiping up opens All
- * Apps through the launcher's own All Apps swipe controller, and everything
- * else returns here.
+ * There is no gesture out of the hub into the workspace: this view covers
+ * the whole screen, so it owns the swipe-up gesture itself and opens All
+ * Apps (see [onInterceptTouchEvent]); everything else returns here.
  *
  * Tapping a card cross-zooms to the folder layer ([FolderPagesView]), which
  * pages through the same folders one per page. The launcher state stays
@@ -113,6 +115,12 @@ constructor(
     private var totalFolders = 0
     private var refreshQueued = false
     private var refreshPending = false
+
+    private var entriesSignature: String? = null
+    private var swipeDownX = 0f
+    private var swipeDownY = 0f
+    private var swipeUpTriggered = false
+    private val touchSlopPx = ViewConfiguration.get(context).scaledTouchSlop
 
     private var openFolderId = NO_FOLDER_ID
     private var lastFolderId = NO_FOLDER_ID
@@ -443,14 +451,66 @@ constructor(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // Consume everything not handled by children so touches never leak to the
-        // workspace below.
+        // workspace below. A swipe up that was intercepted below opens All
+        // Apps once; the rest of that gesture is swallowed here.
+        if (event.actionMasked == MotionEvent.ACTION_MOVE && swipeUpTriggered) {
+            return true
+        }
+        if (
+            event.actionMasked == MotionEvent.ACTION_UP ||
+            event.actionMasked == MotionEvent.ACTION_CANCEL
+        ) {
+            swipeUpTriggered = false
+        }
         return true
     }
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         // While the two layers cross-animate, swallow touches so nothing lands
         // on a half-faded layer.
-        return layerAnimator?.isRunning == true
+        if (layerAnimator?.isRunning == true) {
+            // Keep the swipe origin fresh so the tail of a gesture that
+            // started during the transition cannot read as a swipe up.
+            swipeDownX = event.x
+            swipeDownY = event.y
+            return true
+        }
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                swipeDownX = event.x
+                swipeDownY = event.y
+                swipeUpTriggered = false
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (isSwipeUp(event)) {
+                    swipeUpTriggered = true
+                    openAllApps()
+                    return true
+                }
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> swipeUpTriggered = false
+        }
+        return false
+    }
+
+    /**
+     * Whether this move is a deliberate swipe up: mostly vertical, upward,
+     * and long enough not to be a tap or the start of horizontal paging
+     * (the pagers lock the horizontal axis and disallow interception once
+     * they start dragging). In the folder layer, a page that can still
+     * scroll keeps the gesture for its own scrolling; All Apps opens only
+     * once the page is scrolled to its end.
+     */
+    private fun isSwipeUp(event: MotionEvent): Boolean {
+        if (swipeUpTriggered) return false
+        val dx = event.x - swipeDownX
+        val dy = event.y - swipeDownY
+        if (dy > -maxOf(touchSlopPx * 2, dp(SWIPE_UP_THRESHOLD_DP))) return false
+        if (abs(dy) < abs(dx) * SWIPE_UP_AXIS_RATIO) return false
+        if (isInFolderMode() && folderPages.canScrollCurrentPageFurther()) return false
+        return true
     }
 
     /** Whether the folder layer is currently open over the hub. */
@@ -697,6 +757,17 @@ constructor(
         currentEntries = entries
         totalFolders = entries.size
         emptyLabel.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
+        // Model callbacks fire in bursts (and again on every return to the
+        // hub). Rebuilding every card and folder page for an unchanged
+        // snapshot reads as a reload flicker, so keep the shown views and
+        // only refresh the cheap summaries when nothing actually changed.
+        val signature = entriesSignatureOf(entries)
+        if (signature == entriesSignature) {
+            updateHubHeader()
+            updateWidgetSummaries()
+            return
+        }
+        entriesSignature = signature
         val pages =
             entries.chunked(FOLDERS_PER_PAGE).map { pageEntries ->
                 createFolderPage(pageEntries)
@@ -719,6 +790,25 @@ constructor(
         rebuildDock()
         updateHubHeader()
         updateWidgetSummaries()
+    }
+
+    /** Identity of everything the hub cards and folder pages draw. */
+    private fun entriesSignatureOf(entries: List<FolderEntry>): String {
+        val builder = StringBuilder()
+        for (entry in entries) {
+            builder.append(entry.info.id).append('|').append(entry.title)
+                .append('|').append(entry.accentColor)
+            for (app in entry.apps) {
+                builder.append('|').append(app.id).append(':')
+                    .append(app.title?.toString().orEmpty())
+            }
+            builder.append('\n')
+        }
+        builder.append("dock")
+        for (item in dockEntries) {
+            builder.append('|').append(item.id)
+        }
+        return builder.toString()
     }
 
     private fun createFolderPage(entries: List<FolderEntry>): View {
@@ -1249,6 +1339,7 @@ constructor(
     private fun showLayoutMenu() {
         val actions =
             mutableListOf<Pair<Int, () -> Unit>>(
+                R.string.folder_home_layout_auto to { previewAutoLayout() },
                 R.string.folder_home_layout_export to { shareLayoutText() },
                 R.string.folder_home_layout_copy to { copyLayoutText() },
                 R.string.folder_home_layout_import to { showImportLayoutDialog() },
@@ -1265,6 +1356,218 @@ constructor(
     }
 
     private fun layoutPrefs() = context.getSharedPreferences(LAYOUT_PREFS_NAME, Context.MODE_PRIVATE)
+
+    /** One auto-layout destination: a folder name, accent and matching rules. */
+    private data class AutoCategory(
+        val nameRes: Int,
+        val colorKey: String,
+        val packageHints: List<String>,
+        val labelHints: List<String>,
+        val androidCategory: String? = null,
+    )
+
+    /**
+     * Auto layout (unit 17): one tap sorts every app into a small set of
+     * purpose folders. Rules look at package and label hints first (the
+     * Android category tag alone was too coarse to be useful) and fall
+     * back to that tag, then to an "other" folder. Apps already sitting
+     * in a folder the user named themselves stay where they are, the
+     * dock is left untouched, and the result goes through the same
+     * preview + one-step backup path as a layout-text import.
+     */
+    private fun previewAutoLayout() {
+        val launcher = context.launcherNullable ?: return
+        val categories = autoCategories()
+        val categoryNames = categories.map { context.getString(it.nameRes) }.toSet()
+        val otherName = context.getString(R.string.folder_home_auto_other)
+        // Folders whose name is not one of the auto destinations are the
+        // user's own: keep them, with their apps, exactly as they are.
+        val keptFolders = currentEntries.filter { it.title !in categoryNames }
+        val keptIdentities = HashSet<Pair<ComponentName, UserHandle>>()
+        keptFolders.forEach { entry ->
+            entry.apps.forEach { item -> appIdentity(item)?.let { keptIdentities.add(it) } }
+        }
+        val dockIdentities = dockEntries.mapNotNull { appIdentity(it) }.toSet()
+        val allApps = launcher.appsView.appsStore.apps.toList()
+        val byIdentity = HashMap<Pair<ComponentName, UserHandle>, AppInfo>()
+        allApps.forEach { app ->
+            app.componentName?.let { byIdentity[it to app.user] = app }
+        }
+        val grouped = LinkedHashMap<String, MutableList<AppInfo>>()
+        val colorByName = HashMap<String, String>()
+        categories.forEach { colorByName[context.getString(it.nameRes)] = it.colorKey }
+        val seen = HashSet<Pair<ComponentName, UserHandle>>()
+        for (app in allApps) {
+            val component = app.componentName ?: continue
+            val identity = component to app.user
+            if (!seen.add(identity)) continue
+            if (identity in keptIdentities || identity in dockIdentities) continue
+            if (component.packageName == context.packageName) continue
+            val category = classifyApp(app, component.packageName, categories)
+            val name = category?.let { context.getString(it.nameRes) } ?: otherName
+            grouped.getOrPut(name) { ArrayList() }.add(app)
+        }
+        val resolved = ArrayList<ResolvedFolder>()
+        for (entry in keptFolders) {
+            val apps = entry.apps.mapNotNull { item ->
+                appIdentity(item)?.let { byIdentity[it] }
+            }
+            if (apps.isNotEmpty()) {
+                resolved.add(
+                    ResolvedFolder(
+                        entry.title,
+                        ACCENT_COLOR_KEYS.getOrNull(ACCENT_COLORS.indexOf(entry.accentColor)),
+                        apps,
+                    ),
+                )
+            }
+        }
+        val orderedNames =
+            categories.map { context.getString(it.nameRes) }.filter { it in grouped } +
+                listOf(otherName).filter { it in grouped }
+        for (name in orderedNames) {
+            val apps = grouped.getValue(name)
+                .sortedBy { it.title?.toString()?.lowercase() ?: "" }
+            resolved.add(ResolvedFolder(name, colorByName[name], apps))
+        }
+        if (resolved.isEmpty()) {
+            showLayoutError(context.getString(R.string.folder_home_auto_empty))
+            return
+        }
+        val dockApps = dockEntries.mapNotNull { item ->
+            appIdentity(item)?.let { byIdentity[it] }
+        }
+        val message = StringBuilder()
+            .append(context.getString(R.string.folder_home_auto_preview_intro))
+        for (folder in resolved) {
+            val names = folder.apps.take(AUTO_PREVIEW_NAME_COUNT)
+                .joinToString(", ") { it.title?.toString().orEmpty() }
+            message.append("\n\n").append(
+                context.getString(
+                    R.string.folder_home_auto_preview_line,
+                    folder.name,
+                    folder.apps.size,
+                    names,
+                ),
+            )
+        }
+        message.append("\n\n")
+            .append(context.getString(R.string.folder_home_auto_preview_note))
+        AlertDialog
+            .Builder(context)
+            .setTitle(R.string.folder_home_layout_auto)
+            .setMessage(message.toString())
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.folder_home_layout_apply) { _, _ ->
+                applyLayoutImport(resolved, dockApps)
+            }.show()
+    }
+
+    /** First category whose package/label hints match, else the tag fallback. */
+    private fun classifyApp(
+        app: AppInfo,
+        packageName: String,
+        categories: List<AutoCategory>,
+    ): AutoCategory? {
+        val label = app.title?.toString()?.lowercase() ?: ""
+        val pkg = packageName.lowercase()
+        for (category in categories) {
+            if (category.packageHints.any { pkg.contains(it) }) return category
+            if (category.labelHints.any { label.contains(it) }) return category
+        }
+        val tag = categoryName(packageName) ?: return null
+        return categories.firstOrNull { it.androidCategory == tag }
+    }
+
+    private fun autoCategories(): List<AutoCategory> = listOf(
+        AutoCategory(
+            R.string.folder_home_auto_automation,
+            "indigo",
+            listOf("macrodroid", "sesame", "tasker", "ifttt", "muse", "shortcut"),
+            listOf("マクロ", "セサミ", "自動化", "ショートカット"),
+        ),
+        AutoCategory(
+            R.string.folder_home_auto_social,
+            "blue",
+            listOf(
+                "naver.line", "messaging", "whatsapp", "telegram", "discord", "twitter",
+                "instagram", "facebook", "messenger", "slack", "dialer", "contacts",
+                "android.gm", "gmail", "outlook", ".mail",
+            ),
+            listOf("ライン", "メール", "電話", "連絡先", "メッセージ", "通話"),
+            androidCategory = "social",
+        ),
+        AutoCategory(
+            R.string.folder_home_auto_money,
+            "green",
+            listOf(
+                "paypay", ".pay.", "bank", "wallet", "amazon", "rakuten", "mercari", "shopping",
+                "store", "vending", "suica", "pasmo",
+            ),
+            listOf("ペイ", "銀行", "買い物", "ショッピング", "ストア", "財布", "ポイント"),
+        ),
+        AutoCategory(
+            R.string.folder_home_auto_travel,
+            "teal",
+            listOf("maps", "navigation", "transit", "travel", "hotel", "flight", "taxi"),
+            listOf("マップ", "地図", "乗換", "時刻表", "旅行", "タクシー", "ナビ"),
+            androidCategory = "maps",
+        ),
+        AutoCategory(
+            R.string.folder_home_auto_media,
+            "purple",
+            listOf(
+                "youtube", "photos", "camera", "gallery", "video", "netflix",
+                "primevideo", "tver", "abema",
+            ),
+            listOf("写真", "カメラ", "動画", "フォト", "ギャラリー"),
+            androidCategory = "video",
+        ),
+        AutoCategory(
+            R.string.folder_home_auto_music,
+            "red",
+            listOf("music", "spotify", "audio", "podcast", "radio"),
+            listOf("音楽", "ミュージック", "ラジオ", "ポッドキャスト"),
+            androidCategory = "audio",
+        ),
+        AutoCategory(
+            R.string.folder_home_auto_games,
+            "orange",
+            listOf("game", "games"),
+            listOf("ゲーム"),
+            androidCategory = "game",
+        ),
+        AutoCategory(
+            R.string.folder_home_auto_health,
+            "teal",
+            listOf("health", "fitness", "fit", "sleep", "medical"),
+            listOf("健康", "フィットネス", "睡眠", "病院", "薬"),
+        ),
+        AutoCategory(
+            R.string.folder_home_auto_study,
+            "amber",
+            listOf("kindle", "books", "reader", "dictionary", "learn", "news", "browser", "chrome"),
+            listOf("本", "読書", "辞書", "学習", "ニュース", "ブラウザ"),
+            androidCategory = "news",
+        ),
+        AutoCategory(
+            R.string.folder_home_auto_work,
+            "blue",
+            listOf(
+                "docs", "drive", "sheets", "slides", "calendar", "office", "notion",
+                "evernote", "todo", "note", "files",
+            ),
+            listOf("カレンダー", "ドライブ", "メモ", "ファイル", "予定", "仕事"),
+            androidCategory = "productivity",
+        ),
+        AutoCategory(
+            R.string.folder_home_auto_tools,
+            "indigo",
+            listOf("settings", "clock", "calculator", "weather", "vpn", "tailscale", "launcher"),
+            listOf("設定", "時計", "電卓", "天気", "アラーム", "ツール"),
+            androidCategory = "accessibility",
+        ),
+    )
 
     private fun shareLayoutText() {
         val intent =
@@ -1934,12 +2237,8 @@ constructor(
             LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                background =
-                    GradientDrawable().apply {
-                        setColor(Color.WHITE)
-                        setStroke(dp(1), DOCK_CENTER_BORDER_COLOR)
-                        cornerRadius = dp(DOCK_CENTER_CORNER_RADIUS_DP).toFloat()
-                    }
+                background = dockCenterBackground()
+                elevation = dp(DOCK_CENTER_ELEVATION_DP).toFloat()
                 isClickable = true
                 isEnabled = enabled
                 alpha = if (enabled) 1f else DISABLED_BUTTON_ALPHA
@@ -1978,6 +2277,41 @@ constructor(
                     marginEnd = dp(DOCK_CENTER_MARGIN_DP)
                 }
         return button
+    }
+
+    /**
+     * The dock center button is the one solid surface in a glass dock, so
+     * it carries the depth: a vertical gradient, a gloss highlight across
+     * the top half, a brighter top edge than bottom edge, and (set by the
+     * caller) real elevation for its shadow.
+     */
+    private fun dockCenterBackground(): LayerDrawable {
+        val radius = dp(DOCK_CENTER_CORNER_RADIUS_DP).toFloat()
+        val base = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(DOCK_CENTER_TOP_COLOR, DOCK_CENTER_BOTTOM_COLOR),
+        ).apply {
+            cornerRadius = radius
+            setStroke(dp(1), DOCK_CENTER_BORDER_COLOR)
+        }
+        val gloss = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                withAlpha(Color.WHITE, DOCK_CENTER_GLOSS_ALPHA),
+                withAlpha(Color.WHITE, 0),
+            ),
+        ).apply {
+            cornerRadius = radius
+        }
+        val highlight = GradientDrawable().apply {
+            setColor(Color.TRANSPARENT)
+            cornerRadius = radius
+            setStroke(dp(1), withAlpha(Color.WHITE, DOCK_CENTER_HIGHLIGHT_ALPHA))
+        }
+        return LayerDrawable(arrayOf(base, gloss, highlight)).apply {
+            setLayerInset(1, dp(1), dp(1), dp(1), dp(DOCK_CENTER_GLOSS_INSET_DP))
+            setLayerInset(2, dp(1), dp(1), dp(1), dp(1))
+        }
     }
 
     private fun openAllApps() {
@@ -2361,6 +2695,15 @@ constructor(
         private const val DOCK_CENTER_TEXT_COLOR = 0xFF1E1B4B.toInt()
         private const val DOCK_CENTER_GLYPH = "▦"
         private const val DOCK_CENTER_GLYPH_SIZE_SP = 20f
+        private const val DOCK_CENTER_TOP_COLOR = 0xFFFFFFFF.toInt()
+        private const val DOCK_CENTER_BOTTOM_COLOR = 0xFFC7D2FE.toInt()
+        private const val DOCK_CENTER_ELEVATION_DP = 6
+        private const val DOCK_CENTER_GLOSS_ALPHA = 0x8C
+        private const val DOCK_CENTER_GLOSS_INSET_DP = 26
+        private const val DOCK_CENTER_HIGHLIGHT_ALPHA = 0xB3
+        private const val SWIPE_UP_THRESHOLD_DP = 56
+        private const val SWIPE_UP_AXIS_RATIO = 1.5f
+        private const val AUTO_PREVIEW_NAME_COUNT = 4
         private const val DOCK_CENTER_LABEL_SIZE_SP = 9f
 
         private const val EMPTY_TEXT_SIZE_SP = 15f

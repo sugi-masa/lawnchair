@@ -37,9 +37,9 @@ data class FolderEntry(
  * previous/next folder buttons. Below it, a row of pill tabs jumps straight to
  * any folder and follows the current page. Each page opens with a summary card
  * in the folder's accent color, then shows the folder's apps in a four-column
- * grid that scrolls vertically, with an operation hint at the bottom. The
- * page's sections fade and rise in with a short stagger when it becomes the
- * current page. Horizontal paging and vertical
+ * grid that scrolls vertically, with an operation hint at the bottom. Pages
+ * are shown exactly as built, with no entrance stagger: re-animating the
+ * sections on every open read as a reload. Horizontal paging and vertical
  * scrolling stay apart because the pager only intercepts gestures that are
  * mostly horizontal, leaving the rest to the page's scroll view.
  */
@@ -60,7 +60,7 @@ class FolderPagesView @JvmOverloads constructor(
     private var entries: List<FolderEntry> = emptyList()
     private var tabViews: List<TextView> = emptyList()
     private var pageViews: List<View> = emptyList()
-    private var lastAnimatedIndex = -1
+    private var entriesSignature: String? = null
 
     /** Called when the header back button is tapped. */
     var onBackRequested: (() -> Unit)? = null
@@ -176,24 +176,52 @@ class FolderPagesView @JvmOverloads constructor(
         )
     }
 
-    /** Rebuilds pages and tabs from [newEntries], keeping the shown folder when possible. */
+    /**
+     * Rebuilds pages and tabs from [newEntries], keeping the shown folder
+     * when possible. An unchanged snapshot keeps the existing pages, so a
+     * model refresh never makes the open folder look like it reloaded.
+     */
     fun setFolders(newEntries: List<FolderEntry>) {
+        val signature = signatureOf(newEntries)
         entries = newEntries
+        if (signature == entriesSignature && pageViews.isNotEmpty()) {
+            updateHeaderAndTabs()
+            return
+        }
+        entriesSignature = signature
         // Tabs first: the pager's page-change listener syncs against them, so
         // they must already match the new entries when the pages are swapped.
         rebuildTabs()
         pageViews = entries.map { createAppPage(it) }
-        lastAnimatedIndex = -1
         pager.setPages(pageViews, pager.currentPage)
         updateHeaderAndTabs()
+    }
+
+    /** Identity of everything the tabs and pages draw. */
+    private fun signatureOf(entries: List<FolderEntry>): String {
+        val builder = StringBuilder()
+        for (entry in entries) {
+            builder.append(entry.info.id).append('|').append(entry.title)
+                .append('|').append(entry.accentColor)
+            for (app in entry.apps) {
+                builder.append('|').append(app.id).append(':')
+                    .append(app.title?.toString().orEmpty())
+            }
+            builder.append('\n')
+        }
+        return builder.toString()
+    }
+
+    /** Whether the shown folder page can still scroll its content upward. */
+    fun canScrollCurrentPageFurther(): Boolean {
+        val page = pageViews.getOrNull(currentFolderIndex) as? ScrollView ?: return false
+        return page.canScrollVertically(1)
     }
 
     /** Shows the folder at [index] immediately, without the pager settle animation. */
     fun showFolder(index: Int) {
         if (entries.isEmpty()) return
         pager.jumpToPage(index)
-        // Re-entering the lower layer replays the stagger even for the same folder.
-        lastAnimatedIndex = -1
         updateHeaderAndTabs()
     }
 
@@ -253,10 +281,6 @@ class FolderPagesView @JvmOverloads constructor(
             tab.setTextColor(if (active) ACTIVE_TAB_TEXT_COLOR else Color.WHITE)
             tab.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             tab.alpha = if (active) 1f else INACTIVE_TAB_TEXT_ALPHA
-        }
-        if (index >= 0 && index != lastAnimatedIndex) {
-            lastAnimatedIndex = index
-            pageViews.getOrNull(index)?.let { animatePageSections(it) }
         }
         val activeTab = tabViews.getOrNull(index) ?: return
         tabsScroll.post {
@@ -373,27 +397,6 @@ class FolderPagesView @JvmOverloads constructor(
             },
         )
         return card
-    }
-
-    /**
-     * Fades and rises the page's sections (summary card, app rows, hint) in
-     * sequence, following the Canvas prototype's stagger. The delay is capped
-     * so long folders do not keep the last rows hidden.
-     */
-    private fun animatePageSections(page: View) {
-        val list = (page as? ScrollView)?.getChildAt(0) as? LinearLayout ?: return
-        for (i in 0 until list.childCount) {
-            val section = list.getChildAt(i)
-            section.animate().cancel()
-            section.alpha = 0f
-            section.translationY = dp(STAGGER_RISE_DP).toFloat()
-            section.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setStartDelay(minOf(i, STAGGER_MAX_STEPS) * STAGGER_STEP_MS)
-                .setDuration(STAGGER_DURATION_MS)
-                .start()
-        }
     }
 
     private fun createAppCell(entry: FolderEntry, item: ItemInfo): View {
@@ -544,10 +547,5 @@ class FolderPagesView @JvmOverloads constructor(
         private const val PAGE_HINT_TEXT_ALPHA = 0.6f
         private const val PAGE_HINT_MARGIN_TOP_DP = 16
         private const val PAGE_HINT_MARGIN_BOTTOM_DP = 8
-
-        private const val STAGGER_RISE_DP = 14
-        private const val STAGGER_STEP_MS = 70L
-        private const val STAGGER_MAX_STEPS = 7
-        private const val STAGGER_DURATION_MS = 450L
     }
 }
