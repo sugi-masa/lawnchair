@@ -1421,9 +1421,10 @@ constructor(
             val resolved = ArrayList<AppInfo>()
             for (ref in folder.apps) {
                 val app = resolveApp(ref, allApps)
-                if (app == null) {
+                val component = app?.componentName
+                if (app == null || component == null) {
                     unknown.add(ref.label.ifEmpty { ref.packageName.orEmpty() })
-                } else if (app.componentName == null || !seenInFolders.add(app.componentName to app.user)) {
+                } else if (!seenInFolders.add(component to app.user)) {
                     showLayoutError(
                         context.getString(
                             R.string.folder_home_layout_duplicate,
@@ -1445,9 +1446,10 @@ constructor(
         val seenInDock = HashSet<Pair<ComponentName, UserHandle>>()
         for (ref in document.dock.take(DOCK_SLOT_COUNT)) {
             val app = resolveApp(ref, allApps)
-            if (app == null) {
+            val component = app?.componentName
+            if (app == null || component == null) {
                 unknown.add(ref.label.ifEmpty { ref.packageName.orEmpty() })
-            } else if (app.componentName != null && seenInDock.add(app.componentName to app.user)) {
+            } else if (seenInDock.add(component to app.user)) {
                 resolvedDock.add(app)
             }
         }
