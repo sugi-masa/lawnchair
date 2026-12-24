@@ -75,4 +75,19 @@
     <string name="folder_home_accent_green">緑</string>
     <string name="folder_home_accent_amber">黄</string>
     <string name="folder_home_accent_orange">橙</string>
+    <string name="folder_home_layout_menu">配置テキスト</string>
+    <string name="folder_home_layout_export">配置を出力（共有）</string>
+    <string name="folder_home_layout_copy">配置テキストをコピー</string>
+    <string name="folder_home_layout_copied">配置テキストをコピーしたよ</string>
+    <string name="folder_home_layout_import">配置を取り込む</string>
+    <string name="folder_home_layout_import_hint">配置JSONをここに貼り付け</string>
+    <string name="folder_home_layout_preview">確認する</string>
+    <string name="folder_home_layout_apply">適用する</string>
+    <string name="folder_home_layout_restore">直前の配置に戻す</string>
+    <string name="folder_home_layout_applied">配置を適用したよ</string>
+    <string name="folder_home_layout_preview_summary">フォルダ%1$d件、配置するアプリ%2$d件、ドック%3$d件。今の配置はバックアップとして残るよ。</string>
+    <string name="folder_home_layout_preview_removed">消えるフォルダ: %1$s（アプリ自体は残るよ）</string>
+    <string name="folder_home_layout_preview_unknown">入っていないため飛ばすアプリ: %1$s</string>
+    <string name="folder_home_layout_duplicate">%1$s が複数のフォルダに入っているよ。</string>
+    <string name="folder_home_layout_error">この配置テキストは読めなかったよ: %1$s</string>
 </resources>

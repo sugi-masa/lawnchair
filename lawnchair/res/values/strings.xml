@@ -1160,4 +1160,19 @@
     <string name="folder_home_accent_green">Green</string>
     <string name="folder_home_accent_amber">Amber</string>
     <string name="folder_home_accent_orange">Orange</string>
+    <string name="folder_home_layout_menu">Layout text</string>
+    <string name="folder_home_layout_export">Export layout (share)</string>
+    <string name="folder_home_layout_copy">Copy layout text</string>
+    <string name="folder_home_layout_copied">Layout text copied</string>
+    <string name="folder_home_layout_import">Import layout</string>
+    <string name="folder_home_layout_import_hint">Paste layout JSON here</string>
+    <string name="folder_home_layout_preview">Preview</string>
+    <string name="folder_home_layout_apply">Apply</string>
+    <string name="folder_home_layout_restore">Restore previous layout</string>
+    <string name="folder_home_layout_applied">Layout applied</string>
+    <string name="folder_home_layout_preview_summary">%1$d folders, %2$d apps placed, %3$d dock apps. The current layout is kept as a backup.</string>
+    <string name="folder_home_layout_preview_removed">Folders removed: %1$s (apps stay installed)</string>
+    <string name="folder_home_layout_preview_unknown">Not installed, skipped: %1$s</string>
+    <string name="folder_home_layout_duplicate">%1$s appears in more than one folder.</string>
+    <string name="folder_home_layout_error">Could not read this layout: %1$s</string>
 </resources>
