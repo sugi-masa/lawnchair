@@ -1312,15 +1312,18 @@ constructor(
                 ?.appsStore
                 ?.apps
                 .orEmpty()
-                .filter { app -> (app.componentName to app.user) !in placed }
-                .sortedBy { app -> app.title?.toString()?.lowercase() ?: "" }
-                .map { app ->
+                .filter { app ->
+                    val component = app.componentName
+                    component != null && (component to app.user) !in placed
+                }.sortedBy { app -> app.title?.toString()?.lowercase() ?: "" }
+                .mapNotNull { app ->
+                    val component = app.componentName ?: return@mapNotNull null
                     LayoutAppRef(
                         label = app.title?.toString().orEmpty(),
-                        component = app.componentName.flattenToString(),
-                        packageName = app.componentName.packageName,
+                        component = component.flattenToString(),
+                        packageName = component.packageName,
                         userSerial = userSerial(app.user),
-                        category = categoryName(app.componentName.packageName),
+                        category = categoryName(component.packageName),
                     )
                 }
         return LayoutDocument(
@@ -1420,7 +1423,7 @@ constructor(
                 val app = resolveApp(ref, allApps)
                 if (app == null) {
                     unknown.add(ref.label.ifEmpty { ref.packageName.orEmpty() })
-                } else if (!seenInFolders.add(app.componentName to app.user)) {
+                } else if (app.componentName == null || !seenInFolders.add(app.componentName to app.user)) {
                     showLayoutError(
                         context.getString(
                             R.string.folder_home_layout_duplicate,
@@ -1444,7 +1447,7 @@ constructor(
             val app = resolveApp(ref, allApps)
             if (app == null) {
                 unknown.add(ref.label.ifEmpty { ref.packageName.orEmpty() })
-            } else if (seenInDock.add(app.componentName to app.user)) {
+            } else if (app.componentName != null && seenInDock.add(app.componentName to app.user)) {
                 resolvedDock.add(app)
             }
         }
@@ -1505,8 +1508,11 @@ constructor(
         allApps: List<AppInfo>,
     ): AppInfo? {
         val component = ref.component?.let { ComponentName.unflattenFromString(it) }
+        // componentName is null for entries like the private-space
+        // install button; those are not placeable apps.
+        val placeable = allApps.filter { it.componentName != null }
         if (component != null) {
-            val byComponent = allApps.filter { it.componentName == component }
+            val byComponent = placeable.filter { it.componentName == component }
             if (ref.userSerial != LayoutText.NO_USER_SERIAL) {
                 byComponent
                     .firstOrNull { userSerial(it.user) == ref.userSerial }
@@ -1515,7 +1521,7 @@ constructor(
             if (byComponent.size == 1) return byComponent[0]
         }
         val packageName = ref.packageName ?: component?.packageName ?: return null
-        val byPackage = allApps.filter { it.componentName.packageName == packageName }
+        val byPackage = placeable.filter { it.componentName?.packageName == packageName }
         if (ref.userSerial != LayoutText.NO_USER_SERIAL) {
             val byUser = byPackage.filter { userSerial(it.user) == ref.userSerial }
             if (byUser.size == 1) return byUser[0]
@@ -1590,7 +1596,9 @@ constructor(
                     .firstOrNull { it.second.id == entry.info.id }
                     ?.first
                     ?.apps
-                    ?.mapTo(HashSet()) { it.componentName to it.user }
+                    ?.mapNotNullTo(HashSet()) { app ->
+                        app.componentName?.let { it to app.user }
+                    }
                     ?: emptySet()
             val contents = entry.info.getContents()
             contents
@@ -1615,7 +1623,8 @@ constructor(
             val preserved = contents.filter { appIdentity(it) == null }
             val ordered = ArrayList<ItemInfo>()
             folder.apps.forEachIndexed { rank, app ->
-                val identity = app.componentName to app.user
+                val component = app.componentName ?: return@forEachIndexed
+                val identity = component to app.user
                 val member =
                     existingMembers[identity] ?: app.makeWorkspaceItem(context).also {
                         it.rank = rank
