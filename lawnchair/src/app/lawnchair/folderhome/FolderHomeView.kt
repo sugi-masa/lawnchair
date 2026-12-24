@@ -1410,7 +1410,7 @@ constructor(
                 showLayoutError(error.message.orEmpty())
                 return
             }
-        val allApps = launcher.appsView.appsStore.apps
+        val allApps = launcher.appsView.appsStore.apps.toList()
         val unknown = ArrayList<String>()
         val seenInFolders = HashSet<Pair<ComponentName, UserHandle>>()
         val resolvedFolders = ArrayList<ResolvedFolder>()
