@@ -41,6 +41,13 @@ public class FolderHomeState extends LauncherState {
     }
 
     @Override
+    public LauncherState getHistoryForState(LauncherState previousState) {
+        // Folder home is the only home surface; back from the hub must not
+        // fall through to the normal workspace underneath.
+        return FOLDER_HOME;
+    }
+
+    @Override
     public int getTransitionDuration(ActivityContext context, boolean isToState) {
         return TRANSITION_DURATION_MS;
     }

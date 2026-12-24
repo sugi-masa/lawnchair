@@ -53,6 +53,15 @@ public class AllAppsState extends LauncherState {
     }
 
     @Override
+    public LauncherState getHistoryForState(LauncherState previousState) {
+        // The folder home (space hub) is the only home surface, so leaving
+        // All Apps (back button, predictive back) always returns to it
+        // instead of the normal workspace underneath. This matches the
+        // swipe-down close target in AllAppsSwipeController.
+        return FOLDER_HOME;
+    }
+
+    @Override
     public int getTransitionDuration(ActivityContext context, boolean isToState) {
         return isToState
                 ? context.getDeviceProfile().allAppsOpenDuration
