@@ -348,7 +348,9 @@ public final class LauncherActivityInterface extends
                 return ALL_APPS;
             case HOME:
             default:
-                return NORMAL;
+                // The folder home layer is the home surface; returning to
+                // NORMAL would expose the stock workspace underneath it.
+                return LauncherState.FOLDER_HOME;
         }
     }
 

@@ -202,7 +202,7 @@ class ModelCallbacks(private var launcher: Launcher) : BgDataModel.Callbacks {
             hadWorkApps != launcher.appsView.shouldShowTabs() &&
                 launcher.stateManager.state == LauncherState.ALL_APPS
         ) {
-            launcher.stateManager.goToState(LauncherState.NORMAL)
+            launcher.stateManager.goToState(LauncherState.FOLDER_HOME)
         }
     }
 

@@ -874,7 +874,7 @@ constructor(
         entry.previewItems.forEachIndexed { index, item ->
             val iconView =
                 ImageView(context).apply {
-                    setImageDrawable(item.newIcon(context))
+                    setImageDrawable(FolderIconLoader.loadIcon(context, item))
                 }
             val params =
                 LinearLayout.LayoutParams(
@@ -2191,7 +2191,7 @@ constructor(
         if (item != null) {
             val icon =
                 ImageView(context).apply {
-                    setImageDrawable(item.newIcon(context))
+                    setImageDrawable(FolderIconLoader.loadIcon(context, item))
                 }
             slot.addView(
                 icon,
@@ -2581,7 +2581,7 @@ constructor(
         ).toInt()
 
     companion object {
-        private const val SCRIM_COLOR = 0x6620202A
+        private const val SCRIM_COLOR = 0xA620202A
 
         private const val NO_FOLDER_ID = -1
         private const val LAYER_TRANSITION_DURATION_MS = 620L

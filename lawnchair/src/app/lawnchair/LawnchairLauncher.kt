@@ -494,6 +494,13 @@ class LawnchairLauncher : QuickstepLauncher() {
 
     override fun onResume() {
         super.onResume()
+        // Safety net: the stock workspace (NORMAL) is never a resting
+        // surface in the folder home design. If some path (home gesture,
+        // recents, state restore) left us there, return to the hub layer
+        // instead of showing the workspace underneath it.
+        if (stateManager.state == LauncherState.NORMAL) {
+            stateManager.goToState(LauncherState.FOLDER_HOME, false)
+        }
         restartIfPending()
         refreshPredictionContainersFromModel()
 

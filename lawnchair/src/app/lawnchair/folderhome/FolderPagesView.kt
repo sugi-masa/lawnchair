@@ -417,7 +417,7 @@ class FolderPagesView @JvmOverloads constructor(
             }
         }
         val icon = ImageView(context).apply {
-            (item as? ItemInfoWithIcon)?.let { setImageDrawable(it.newIcon(context)) }
+            (item as? ItemInfoWithIcon)?.let { setImageDrawable(FolderIconLoader.loadIcon(context, it)) }
         }
         cell.addView(
             icon,

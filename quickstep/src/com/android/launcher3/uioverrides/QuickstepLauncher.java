@@ -685,7 +685,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
         switch (state.ordinal) {
             case HINT_STATE_ORDINAL: {
                 Workspace<?> workspace = getWorkspace();
-                getStateManager().goToState(NORMAL);
+                getStateManager().goToState(LauncherState.FOLDER_HOME);
                 if (workspace.getNextPage() != workspace.getDefaultPage()) {
                     workspace.post(workspace::moveToDefaultScreen);
                 }
@@ -1700,7 +1700,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
 
     @Override
     public void returnToHomescreen() {
-        getStateManager().goToState(LauncherState.NORMAL);
+        getStateManager().goToState(LauncherState.FOLDER_HOME);
     }
 
     @Override

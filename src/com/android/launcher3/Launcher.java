@@ -1699,7 +1699,7 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     private void toggleAllApps(boolean alreadyOnHome, boolean focusSearch) {
         if (getStateManager().isInStableState(ALL_APPS)) {
-            getStateManager().goToState(NORMAL, alreadyOnHome);
+            getStateManager().goToState(FOLDER_HOME, alreadyOnHome);
         } else {
             if (mWorkspace.isOverlayShown()) {
                 mOverlayManager.hideOverlay(/* animate */true);

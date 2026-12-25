@@ -68,6 +68,13 @@ class FolderHomeTransitionController(
             override fun onAnimationCancel(animation: Animator) {
                 setProgress(target)
             }
+
+            override fun onAnimationEnd(animation: Animator) {
+                // Never leave the layer half-shown over the workspace: a
+                // cancelled or interrupted transition otherwise reads as
+                // the workspace showing through the folder home layer.
+                setProgress(target)
+            }
         })
         builder.add(anim)
     }
