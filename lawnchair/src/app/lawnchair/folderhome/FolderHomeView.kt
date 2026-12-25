@@ -2581,7 +2581,7 @@ constructor(
         ).toInt()
 
     companion object {
-        private const val SCRIM_COLOR = 0xA620202A
+        private const val SCRIM_COLOR = 0xA620202A.toInt()
 
         private const val NO_FOLDER_ID = -1
         private const val LAYER_TRANSITION_DURATION_MS = 620L
