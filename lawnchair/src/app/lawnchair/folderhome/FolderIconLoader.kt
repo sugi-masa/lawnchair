@@ -31,7 +31,7 @@ object FolderIconLoader {
                 if (activity != null) {
                     return activity.getIcon(context.resources.displayMetrics.densityDpi)
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 // Fall through to the cached bitmap below.
             }
         }
