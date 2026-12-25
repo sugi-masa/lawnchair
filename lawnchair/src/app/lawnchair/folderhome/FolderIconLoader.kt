@@ -19,6 +19,7 @@ import com.android.launcher3.model.data.ItemInfoWithIcon
  */
 object FolderIconLoader {
 
+
     fun loadIcon(context: Context, item: ItemInfoWithIcon): Drawable {
         val component = item.intent?.component
         if (component != null) {
